@@ -233,14 +233,18 @@ export interface GoogleQuotaResponse {
 
 // ---------- Venue directory ----------
 
-export type VenueKind = "pub" | "bar" | "taproom" | "nightclub" | "club";
+/** "other": licensed but not a pub or bar (gyms, halls, caterers…); hidden unless asked for. */
+export type VenueKind = "pub" | "bar" | "taproom" | "nightclub" | "club" | "other";
 
 /** A venue in a list (our own data only; no Google calls). */
 export interface VenueSummary {
   slug: string;
   name: string;
   kind: VenueKind;
+  /** Postal town or city, e.g. "Newbury". */
   town: string | null;
+  /** Village or district, e.g. "Chieveley". */
+  locality: string | null;
   postcode: string | null;
   location: LatLng | null;
   /** From the searcher, when searching near a location. */
@@ -277,16 +281,44 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   place: PlaceDetails | null;
   /** For the "More pubs in <town>" link. */
   townSlug: string | null;
+  region: string | null;
+  /** Admins only see these as true: hidden from the directory, or corrected by hand. */
+  hidden: boolean;
+  adminLocked: boolean;
   /** Google Place ID, needed to add the venue to a crawl. */
   placeId: string | null;
   /** Public crawls that include this venue. */
   publicCrawls: { slug: string; name: string; author: string }[];
 }
 
+export interface RegionSummary {
+  name: string;
+  slug: string;
+  /** Pubs, bars, taprooms and nightclubs (not clubs). */
+  count: number;
+  towns: number;
+}
+
+export interface TownSummary {
+  name: string;
+  slug: string;
+  count: number;
+  /** The council most of its venues are in, for grouping. */
+  council: string | null;
+}
+
+export interface TownsResult {
+  /** Set when the list is for one region. */
+  region: RegionSummary | null;
+  towns: TownSummary[];
+}
+
 /** Admin: a council area in the Food Standards Agency data, and our import status. */
 export interface FsaAuthority {
   id: number;
   name: string;
+  /** e.g. "South East", "Wales" (from the FSA). */
+  region: string | null;
   importedAt: string | null;
   venueCount: number;
 }

@@ -179,7 +179,8 @@ function PubMap({ kind, fitTo }: { kind: string; fitTo: Bounds | null }) {
           <strong className="map-card-name">{selected.name}</strong>
           <span className="muted small">
             {KIND_LABELS[selected.kind]}
-            {selected.town && ` · ${selected.town}`}
+            {(selected.locality || selected.town) &&
+              ` · ${[selected.locality, selected.town].filter(Boolean).join(", ")}`}
             {selected.postcode && ` · ${selected.postcode}`}
           </span>
           <div className="public-actions">

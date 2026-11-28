@@ -2,15 +2,17 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import type { LatLng, VenueSearchResult, VenueSummary } from "../../shared/types";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { SiteFooter } from "../components/SiteFooter";
 import { TopNav } from "../components/TopNav";
-import { TownList } from "../components/TownList";
+import { BrowsePlaces } from "../components/TownList";
 import { formatDistance } from "../format";
-import { KIND_FILTERS, KIND_LABELS } from "../venues";
+import { ADMIN_KIND_FILTERS, KIND_FILTERS, KIND_LABELS } from "../venues";
 
 /** /pubs: find a pub by name, town or postcode, or near me. /pubs/:area: everything in an area. */
 export function VenueSearchPage() {
   const { area } = useParams();
+  const { isAdmin } = useAuth();
   const [params, setParams] = useSearchParams();
   const q = params.get("q") ?? "";
   const kind = params.get("kind") ?? "";
@@ -152,11 +154,11 @@ export function VenueSearchPage() {
         </>
       )}
 
-      {!area && !q && !near && <TownList />}
+      {!area && !q && !near && <BrowsePlaces />}
 
       {(area || q || near) && (
         <div className="chip-row" role="group" aria-label="Type of venue">
-          {KIND_FILTERS.map((k) => (
+          {(isAdmin ? ADMIN_KIND_FILTERS : KIND_FILTERS).map((k) => (
             <button
               key={k.value}
               className={`chip ${kind === k.value ? "on" : ""}`}
@@ -187,7 +189,7 @@ export function VenueSearchPage() {
                   <span className="crawl-link-name">{v.name}</span>
                   <span className="crawl-link-detail">
                     {KIND_LABELS[v.kind]}
-                    {v.town && ` · ${v.town}`}
+                    {(v.locality || v.town) && ` · ${[v.locality, v.town].filter(Boolean).join(", ")}`}
                     {v.postcode && ` · ${v.postcode}`}
                     {v.distanceMeters !== null && ` · ${formatDistance(v.distanceMeters)} away`}
                   </span>

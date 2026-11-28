@@ -6,6 +6,8 @@ import type {
   CommunityPage,
   CrawlRating,
   FsaAuthority,
+  RegionSummary,
+  TownsResult,
   VenueDetails,
   VenueMapResult,
   VenueSearchResult,
@@ -136,8 +138,16 @@ export const api = {
     if (kind) params.set("kind", kind);
     return request<VenueMapResult>(`/api/venues/in?${params}`);
   },
-  venueTowns() {
-    return request<{ towns: { name: string; slug: string; count: number }[] }>("/api/venues/towns").then((r) => r.towns);
+  venueRegions() {
+    return request<{ regions: RegionSummary[] }>("/api/venues/regions").then((r) => r.regions);
+  },
+  /** Towns A–Z, everywhere or in one region (by its slug, e.g. "south-east"). */
+  venueTowns(region?: string) {
+    return request<TownsResult>(`/api/venues/towns${region ? `?region=${encodeURIComponent(region)}` : ""}`);
+  },
+  /** Admin: correct a venue (name, type, hidden). The correction survives re-imports. */
+  adminUpdateVenue(slug: string, patch: { name?: string; kind?: string; hidden?: boolean }) {
+    return request<VenueDetails>(`/api/admin/venues/${slug}`, { method: "PATCH", body: JSON.stringify(patch) });
   },
   getVenue(slug: string) {
     return request<VenueDetails>(`/api/venues/${slug}`);

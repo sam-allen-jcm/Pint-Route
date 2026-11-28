@@ -6,6 +6,7 @@ import { useAuth } from "../auth";
 import { AddToCrawlSheet } from "../components/AddToCrawlSheet";
 import { SiteFooter } from "../components/SiteFooter";
 import { TopNav } from "../components/TopNav";
+import { VenueAdminPanel } from "../components/VenueAdminPanel";
 import { VenueMap } from "../components/VenueMap";
 import { statusLabel } from "../format";
 import { KIND_LABELS, areaSlug, hygieneLabel } from "../venues";
@@ -21,7 +22,7 @@ function formatDate(iso: string): string {
 /** A pub's profile: our directory data, plus live hours and photos from Google. */
 export function VenuePage() {
   const { slug = "" } = useParams();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const navigate = useNavigate();
   const [venue, setVenue] = useState<VenueDetails | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
@@ -92,6 +93,21 @@ export function VenuePage() {
       )}
 
       <header className="venue-head">
+        <p className="breadcrumbs small">
+          <Link to="/pubs">Pubs</Link>
+          {venue.region && (
+            <>
+              {" › "}
+              <Link to={`/pubs/region/${areaSlug(venue.region)}`}>{venue.region}</Link>
+            </>
+          )}
+          {venue.town && (
+            <>
+              {" › "}
+              <Link to={`/pubs/${venue.townSlug ?? areaSlug(venue.town)}`}>{venue.town}</Link>
+            </>
+          )}
+        </p>
         <span className="badge">{KIND_LABELS[venue.kind]}</span>
         <h1>{venue.name}</h1>
         <p className="venue-address">{[venue.address, venue.postcode].filter(Boolean).join(", ")}</p>
@@ -194,6 +210,8 @@ export function VenuePage() {
           </Link>
         )}
       </section>
+
+      {isAdmin && <VenueAdminPanel venue={venue} onSaved={setVenue} />}
 
       <p className="muted small venue-claim">
         🍺 <strong>Is this your pub?</strong> Business profiles are coming soon, so you'll be able to add your beers,

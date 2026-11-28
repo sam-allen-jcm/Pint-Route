@@ -305,9 +305,20 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 - **Data:** our own `venues` table, imported from the **Food Standards Agency** food hygiene
   rating API (business type "Pub/bar/nightclub", Open Government Licence v3.0) one council area
   at a time from the admin page **`/admin/venues`** (link on `/stats`). Re-importing refreshes an
-  area and marks venues that have left the register as closed. Names are tidied ("THE KINGS
-  ARMS" → "The Kings Arms"), and the kind (pub, bar, taproom, nightclub, club) is guessed from
-  the name. Members' clubs are hidden unless the "Clubs" filter is chosen.
+  area and marks venues that have left the register as closed.
+- **Parsing** (`src/worker/venueParse.ts`, tested by `npm test`): names are tidied ("THE KINGS
+  ARMS" → "The Kings Arms") and company names swapped for the venue's ("Newbury Catering Ltd at
+  The Newbury" → "The Newbury"). The **postal town** is read from the address, dropping counties
+  and council names like "West Berkshire" (but keeping councils that are towns, like Reading), and
+  the line before it becomes the **locality** (village or district, e.g. Chieveley). With no town
+  in the address, the commonest town in the same postcode district is used. Each venue's
+  **region** comes from the FSA's council list. The **kind** (pub, bar, taproom, nightclub,
+  members'/sports club, or "other" for gyms, halls, caterers…) is guessed from the name and
+  address. Clubs and "other" are left out of lists, search and the map unless filtered for.
+- **Admin corrections:** admins see a panel on each pub page to rename it, change its type or hide
+  it. Corrections set `admin_locked`, so re-imports keep them. Admins also get an "Other" filter.
+- **Browse:** `/pubs` lists **regions** (with a box to jump to any town), `/pubs/region/<region>`
+  lists its towns grouped by council, and `/pubs/<town>` lists the town's venues (with villages).
 - **Search** (`/pubs`): name/town words (D1 FTS5, prefix matching), a postcode or postcode
   district (`RG1`, `RG1 7XD`), or "Pubs near me" (bounding box, then exact distance). No Google
   calls. **Area pages:** `/pubs/reading`, `/pubs/rg1`. With no search, `/pubs` shows **Browse by
@@ -379,7 +390,9 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 | `POST /api/me/delete` | session | `{ password }`, deletes the account and everything in it |
 | `GET /api/community?sort=top\|new&country=&q=&page=` | – | Public crawls |
 | `GET /api/venues?q=\|near=lat,lng&kind=&page=` | – | Search the pub directory (our data only) |
-| `GET /api/venues/towns` | – | Every town with venues and its count, for "Browse by town" |
+| `GET /api/venues/regions` | – | Regions with venue and town counts |
+| `GET /api/venues/towns?region=` | – | Towns (all, or in one region) with counts and council, for browsing |
+| `PATCH /api/admin/venues/:slug` | admin | `{ name?, kind?, hidden? }` correct a venue; locks it against re-imports |
 | `GET /api/venues/in?b=south,west,north,east&kind=` | – | Venues on the visible part of a map (max 500; 400 `zoom_in` if the area is too big) |
 | `GET /api/venues/area/:area?kind=&page=` | – | Every venue in a town (by `town_slug`), council area or postcode district |
 | `GET /api/venues/:slug` | – | A pub's page: our data, hygiene rating, live Google details once matched, public crawls including it |

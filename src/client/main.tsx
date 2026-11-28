@@ -10,6 +10,7 @@ import { TermsPage } from "./pages/legal/TermsPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordResetPages";
 import { AccountPage } from "./pages/AccountPage";
 import { AdminVenuesPage } from "./pages/AdminVenuesPage";
+import { RegionPage } from "./pages/RegionPage";
 import { VenueMapPage } from "./pages/VenueMapPage";
 import { VenuePage } from "./pages/VenuePage";
 import { VenueSearchPage } from "./pages/VenueSearchPage";
@@ -34,6 +35,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/community" element={<CommunityPage />} />
           <Route path="/pubs" element={<VenueSearchPage />} />
           <Route path="/pubs/map" element={<VenueMapPage />} />
+          <Route path="/pubs/region/:region" element={<RegionPage />} />
           <Route path="/pubs/:area" element={<VenueSearchPage />} />
           <Route path="/v/:slug" element={<VenuePage />} />
           <Route path="/admin/venues" element={<AdminVenuesPage />} />

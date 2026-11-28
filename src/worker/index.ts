@@ -33,7 +33,17 @@ import { getPhotoUri, getPlace, isPlaceId, searchPlaces, suggestCities, suggestP
 import { HttpError, json, readJson } from "./http";
 import { getStats, isAdmin, requireAdmin } from "./stats";
 import { getGoogleQuotas } from "./googleCloud";
-import { areaVenues, getVenue, importAuthority, listAuthorities, listTowns, searchVenues, venuesInBounds } from "./venues";
+import {
+  adminUpdateVenue,
+  areaVenues,
+  getVenue,
+  importAuthority,
+  listAuthorities,
+  listRegions,
+  listTowns,
+  searchVenues,
+  venuesInBounds,
+} from "./venues";
 import { crawlPage } from "./sharePreview";
 import { CLIENT_EVENTS, recordUsage } from "./usage";
 
@@ -194,8 +204,14 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   if (path === "/api/venues/in" && method === "GET") {
     return json(await venuesInBounds(env, url.searchParams), { headers: { "Cache-Control": "no-store" } });
   }
+  if (path === "/api/venues/regions" && method === "GET") {
+    return json({ regions: await listRegions(env) }, { headers: { "Cache-Control": "public, max-age=60" } });
+  }
   if (path === "/api/venues/towns" && method === "GET") {
-    return json({ towns: await listTowns(env) }, { headers: { "Cache-Control": "public, max-age=60" } });
+    const region = url.searchParams.get("region");
+    return json(await listTowns(env, region && /^[a-z0-9-]{1,60}$/.test(region) ? region : null), {
+      headers: { "Cache-Control": "public, max-age=60" },
+    });
   }
   if ((m = path.match(/^\/api\/venues\/area\/([^/]{1,80})$/)) && method === "GET") {
     track("venue_area_viewed");
@@ -203,7 +219,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   }
   if ((m = path.match(/^\/api\/venues\/([a-z0-9-]{1,100})$/)) && method === "GET") {
     track("venue_viewed");
-    return json(await getVenue(env, m[1]), { headers: { "Cache-Control": "no-store" } });
+    const viewer = await getUser(request, env);
+    return json(await getVenue(env, m[1], isAdmin(viewer, env)), { headers: { "Cache-Control": "no-store" } });
+  }
+  if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})$/)) && method === "PATCH") {
+    await requireAdmin(request, env);
+    await adminUpdateVenue(env, m[1], await readJson(request));
+    return json(await getVenue(env, m[1], true));
   }
   if (path === "/api/admin/venues/authorities" && method === "GET") {
     await requireAdmin(request, env);

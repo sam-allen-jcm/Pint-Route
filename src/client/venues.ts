@@ -6,6 +6,7 @@ export const KIND_LABELS: Record<VenueKind, string> = {
   taproom: "Taproom / brewery",
   nightclub: "Nightclub",
   club: "Club",
+  other: "Other licensed venue",
 };
 
 /** Filter chips on the search and area pages ("" = everything except members' clubs). */
@@ -17,6 +18,9 @@ export const KIND_FILTERS: { value: string; label: string }[] = [
   { value: "nightclub", label: "Nightclubs" },
   { value: "club", label: "Clubs" },
 ];
+
+/** Admins also get a chip for "other" venues (gyms, halls, caterers…), to check and correct them. */
+export const ADMIN_KIND_FILTERS = [...KIND_FILTERS, { value: "other", label: "Other" }];
 
 /** "Reading" → "reading", "Newcastle upon Tyne" → "newcastle-upon-tyne" (area page URLs). */
 export function areaSlug(area: string): string {

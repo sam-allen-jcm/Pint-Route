@@ -2338,3 +2338,23 @@ input[type="time"]::-webkit-date-and-time-value {
 .map-view-btn {
   margin-top: 8px;
 }
+.region-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.town-council {
+  font-size: 0.95rem;
+  margin: 18px 0 8px;
+  color: var(--muted);
+}
+.breadcrumbs {
+  margin: 8px 0 0;
+}
+.breadcrumbs a {
+  color: var(--sign-green-2);
+  font-weight: 600;
+  text-decoration: none;
+}
