@@ -13,7 +13,19 @@ const KIND_ICONS: Record<VenueKind, string> = {
 };
 
 /** One venue in a list: icon, name, type and village, distance, and its Pint Route rating. */
-export function VenueCard({ venue, showTown = false }: { venue: VenueSummary; showTown?: boolean }) {
+export function VenueCard({
+  venue,
+  showTown = false,
+  fromCentre = false,
+  showCrawls = false,
+}: {
+  venue: VenueSummary;
+  showTown?: boolean;
+  /** The distance is from the town centre, not from the person. */
+  fromCentre?: boolean;
+  /** Show how many crawls it's on. */
+  showCrawls?: boolean;
+}) {
   const where = [venue.locality, showTown ? venue.town : null].filter(Boolean).join(", ");
   return (
     <Link to={`/v/${venue.slug}`} className="crawl-link venue-card-link">
@@ -27,9 +39,25 @@ export function VenueCard({ venue, showTown = false }: { venue: VenueSummary; sh
           {where && ` · ${where}`}
         </span>
         {/* Pint Route scores arrive with the rating system (roadmap section 5). */}
-        <span className="venue-rating muted">☆ Not rated yet</span>
+        <span className="venue-rating muted">
+          ☆ Not rated yet
+          {showCrawls && venue.crawlCount
+            ? ` · On ${venue.crawlCount} ${venue.crawlCount === 1 ? "crawl" : "crawls"}`
+            : ""}
+        </span>
       </span>
-      {venue.distanceMeters !== null && <span className="venue-distance">{formatDistance(venue.distanceMeters)}</span>}
+      {venue.distanceMeters !== null && (
+        <span className="venue-distance">
+          {fromCentre && venue.distanceMeters < 100 ? (
+            "Centre"
+          ) : (
+            <>
+              {formatDistance(venue.distanceMeters)}
+              {fromCentre && <small>from centre</small>}
+            </>
+          )}
+        </span>
+      )}
     </Link>
   );
 }

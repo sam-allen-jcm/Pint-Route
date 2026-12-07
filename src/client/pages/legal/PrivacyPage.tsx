@@ -235,6 +235,10 @@ export function PrivacyPage() {
         delete your account. You can make a crawl private again at any time.
       </p>
       <p>
+        Pub lists can show how many crawls a pub has been added to (for example "On 3 crawls"). That's a total across
+        all crawls, public and private; it never shows whose crawls they are or anything else about them.
+      </p>
+      <p>
         When you paste a crawl's link into a messaging app or social network (for example WhatsApp, iMessage or Slack),
         that service fetches a <strong>link preview</strong> from us showing the crawl's name, its town, how many pubs
         it has and its date and start time. That preview is visible to everyone in the conversation, and the service

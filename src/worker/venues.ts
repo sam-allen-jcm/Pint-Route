@@ -491,12 +491,14 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
        FROM venues WHERE ${where.sql} AND status = 'active' AND ${kind.sql}`,
     ).bind(slugify(decoded), raw, ...binds, ...kind.binds),
     env.DB.prepare(
-      `SELECT ${LIST_COLS} FROM venues WHERE ${where.sql} AND status = 'active' AND ${kind.sql}
+      `SELECT ${LIST_COLS},
+              (SELECT COUNT(DISTINCT s.crawl_id) FROM stops s WHERE s.place_id = venues.google_place_id) AS crawl_count
+       FROM venues WHERE ${where.sql} AND status = 'active' AND ${kind.sql}
        ORDER BY name LIMIT ? OFFSET ?`,
     ).bind(...binds, ...kind.binds, size + 1, page * size),
   ]);
   const total = (count.results[0] as { n: number } | undefined)?.n ?? 0;
-  const rows = list.results as VenueRow[];
+  const rows = list.results as (VenueRow & { crawl_count: number })[];
   // Show the area's name as the data spells it ("Reading", not "reading").
   const areaName =
     where.name ??
@@ -510,7 +512,7 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
     east: number | null;
   };
   return {
-    venues: rows.slice(0, size).map((r) => toSummary(r)),
+    venues: rows.slice(0, size).map((r) => ({ ...toSummary(r), crawlCount: r.crawl_count })),
     nextPage: rows.length > size ? page + 1 : null,
     areaName,
     total,

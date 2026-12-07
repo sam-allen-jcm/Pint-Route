@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { LatLng, VenueSearchResult } from "../../shared/types";
+import type { LatLng, VenueSearchResult, VenueSummary } from "../../shared/types";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { SiteFooter } from "../components/SiteFooter";
@@ -150,6 +150,29 @@ function FindPub() {
 
 // ---------- /pubs/:area ----------
 
+type Sort = "near" | "centre" | "popular" | "az";
+const SORTS: { value: Sort; label: string }[] = [
+  { value: "near", label: "Nearest to me" },
+  { value: "centre", label: "Distance from town centre" },
+  { value: "popular", label: "Most popular" },
+  { value: "az", label: "A–Z" },
+];
+
+/** "The Catherine Wheel" files under C. */
+const sortName = (name: string) => name.replace(/^the\s+/i, "");
+
+/** The middle of a town's pubs: the median latitude and longitude. */
+function townCentre(venues: VenueSummary[]): LatLng | null {
+  const pts = venues.flatMap((v) => (v.location ? [v.location] : []));
+  if (!pts.length) return null;
+  const median = (xs: number[]) => {
+    const s = [...xs].sort((a, b) => a - b);
+    const m = Math.floor(s.length / 2);
+    return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+  };
+  return { lat: median(pts.map((p) => p.lat)), lng: median(pts.map((p) => p.lng)) };
+}
+
 function TownPubs({ area }: { area: string }) {
   const { isAdmin } = useAuth();
   const routerState = useLocation().state as { here?: LatLng } | null;
@@ -159,7 +182,13 @@ function TownPubs({ area }: { area: string }) {
   const [error, setError] = useState<string | null>(null);
   const [here, setHere] = useState<LatLng | null>(routerState?.here ?? null);
   const [locating, setLocating] = useState(false);
-  const [sort, setSort] = useState<"near" | "az">(routerState?.here ? "near" : "az");
+  const sortParam = params.get("sort") as Sort | null;
+  const sort: Sort = sortParam && SORTS.some((s) => s.value === sortParam) ? sortParam : here ? "near" : "centre";
+  const setSort = (value: Sort) => {
+    const next = new URLSearchParams(params);
+    next.set("sort", value);
+    setParams(next, { replace: true });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -197,14 +226,29 @@ function TownPubs({ area }: { area: string }) {
     }
   }
 
+  // The town centre: the middle of its pubs (median, so outlying villages don't drag it away).
+  const centre = useMemo(() => townCentre(result?.venues ?? []), [result]);
+  const fromCentre = sort === "centre" || (sort === "near" && !here);
+
   const venues = useMemo(() => {
+    const origin = fromCentre ? centre : here;
     const list = (result?.venues ?? []).map((v) => ({
       ...v,
-      distanceMeters: here && v.location ? Math.round(metres(here, v.location)) : null,
+      distanceMeters:
+        (sort === "near" || sort === "centre" || here) && origin && v.location
+          ? Math.round(metres(origin, v.location))
+          : null,
     }));
-    if (sort === "near" && here) list.sort((a, b) => (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity));
+    const byDistance = (a: { distanceMeters: number | null }, b: { distanceMeters: number | null }) =>
+      (a.distanceMeters ?? Infinity) - (b.distanceMeters ?? Infinity);
+    if (sort === "near" || sort === "centre") list.sort(byDistance);
+    else if (sort === "popular")
+      list.sort(
+        (a, b) => (b.crawlCount ?? 0) - (a.crawlCount ?? 0) || sortName(a.name).localeCompare(sortName(b.name)),
+      );
+    else list.sort((a, b) => sortName(a.name).localeCompare(sortName(b.name)));
     return list;
-  }, [result, here, sort]);
+  }, [result, here, sort, centre, fromCentre]);
 
   const setKind = (value: string) => {
     const next = new URLSearchParams(params);
@@ -229,22 +273,19 @@ function TownPubs({ area }: { area: string }) {
       </header>
 
       <div className="town-tools">
-        {here ? (
-          <div className="segmented" role="group" aria-label="Sort">
-            <button
-              className={sort === "near" ? "on" : ""}
-              aria-pressed={sort === "near"}
-              onClick={() => setSort("near")}
-            >
-              Nearest
-            </button>
-            <button className={sort === "az" ? "on" : ""} aria-pressed={sort === "az"} onClick={() => setSort("az")}>
-              A–Z
-            </button>
-          </div>
-        ) : (
+        <label className="sort-select">
+          <span className="small muted">Sort by</span>
+          <select className="select" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+            {SORTS.filter((s) => s.value !== "near" || here).map((s) => (
+              <option key={s.value} value={s.value}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!here && (
           <button className="btn btn-ghost btn-small" onClick={showDistances} disabled={locating}>
-            {locating ? "Finding you…" : "📍 Show distances"}
+            {locating ? "Finding you…" : "📍 Nearest to me"}
           </button>
         )}
         {result && result.total ? (
@@ -274,15 +315,20 @@ function TownPubs({ area }: { area: string }) {
         <ul className="crawl-list venue-list">
           {venues.map((v) => (
             <li key={v.slug}>
-              <VenueCard venue={v} />
+              <VenueCard venue={v} fromCentre={fromCentre} showCrawls={sort === "popular"} />
             </li>
           ))}
         </ul>
       )}
+      {sort === "popular" && venues.length > 0 && !venues.some((v) => v.crawlCount) && (
+        <p className="muted small">No one has added these pubs to a crawl yet, so they're A–Z for now.</p>
+      )}
       {result?.nextPage !== null && result?.nextPage !== undefined && (
         <p className="muted small">Showing the first 500. Search by name or use the map to find the rest.</p>
       )}
-      {here && <p className="muted small">Distances are worked out on your phone; your location isn't sent to us.</p>}
+      {here && sort === "near" && (
+        <p className="muted small">Distances are worked out on your phone; your location isn't sent to us.</p>
+      )}
 
       <p className="attribution venue-sources">
         Venue listings from the Food Standards Agency, under the Open Government Licence v3.0, checked against Google

@@ -344,6 +344,9 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   **region** comes from the FSA's council list. The **kind** (pub, bar, taproom, nightclub,
   members'/sports club, or "other" for gyms, halls, caterers…) is guessed from the name and
   address. Clubs and "other" are left out of lists, search and the map unless filtered for.
+- **Town pub lists** (`/pubs/:town`): sort by distance from the town centre (median of its pubs, the
+  default), nearest to me (worked out on the phone), most popular (how many crawls each pub is on,
+  `crawlCount`) or A–Z (ignoring "The"); filter by type. `?sort=` keeps the choice in the URL.
 - **Admin edits:** admins see a panel on each pub page to edit its name, type, address, town,
   village and postcode, approve it or hide it. Edits set `admin_locked`, so re-imports keep them.
   Admins also get a "Not listed" filter.

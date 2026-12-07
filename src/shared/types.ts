@@ -255,6 +255,8 @@ export interface VenueSummary {
   location: LatLng | null;
   /** From the searcher, when searching near a location. */
   distanceMeters: number | null;
+  /** Town lists only: how many crawls it's on (for "Most popular"). */
+  crawlCount?: number;
 }
 
 export interface VenueSearchResult {

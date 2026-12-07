@@ -2719,3 +2719,20 @@ a.admin-tile:hover {
 .near-me-btn {
   margin-top: 14px;
 }
+.sort-select {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 100%;
+}
+.sort-select .select {
+  flex: 1;
+  width: auto;
+}
+.venue-distance small {
+  display: block;
+  font-weight: 500;
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-align: right;
+}
