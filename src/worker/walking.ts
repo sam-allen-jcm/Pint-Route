@@ -53,14 +53,17 @@ const pointKey = (p: LatLng) => `${p.lat.toFixed(5)},${p.lng.toFixed(5)}`;
 
 /** Asks openrouteservice for one walking route through `coords`, split into a leg per pair. */
 async function orsLegs(env: Env, coords: LatLng[]): Promise<Leg[]> {
-  if (!env.ORS_API_KEY) throw new Error("ORS_API_KEY is not set");
+  // Tolerate a key pasted with spaces, a line break or a "Bearer " in front.
+  const key = (env.ORS_API_KEY ?? "").trim().replace(/^Bearer\s+/i, "");
+  if (!key) throw new Error("ORS_API_KEY is not set");
   const base = (env.ORS_API_BASE || ORS_DEFAULT_BASE).replace(/\/+$/, "");
   const res = await fetch(`${base}/v2/directions/foot-walking`, {
     method: "POST",
     headers: {
-      Authorization: env.ORS_API_KEY,
+      Authorization: key,
       "Content-Type": "application/json",
-      Accept: "application/json",
+      Accept: "application/json, application/geo+json",
+      "User-Agent": "PintRoute/1.0 (+https://pintroute.com)",
     },
     body: JSON.stringify({
       coordinates: coords.map((c) => [c.lng, c.lat]),
@@ -69,8 +72,9 @@ async function orsLegs(env: Env, coords: LatLng[]): Promise<Leg[]> {
       units: "m",
     }),
   });
-  await recordUsage(env, "route_call", "openrouteservice");
-  if (!res.ok) throw new Error(`openrouteservice ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  // Anonymous count by outcome (Admin → Stats), e.g. "openrouteservice" or "openrouteservice_403".
+  await recordUsage(env, "route_call", res.ok ? "openrouteservice" : `openrouteservice_${res.status}`);
+  if (!res.ok) throw new Error(`openrouteservice ${res.status}: ${(await res.text()).slice(0, 300)}`);
   const data = (await res.json()) as {
     routes?: { geometry?: string; way_points?: number[]; segments?: { distance?: number; duration?: number }[] }[];
   };
@@ -162,7 +166,7 @@ export async function openWalkingRoute(env: Env, points: { id: number; location:
       });
       if (saves.length) await env.DB.batch(saves);
     } catch (err) {
-      console.error("Walking route failed, using straight lines", err);
+      console.error(`Walking route failed, using straight lines: ${(err as Error).message ?? err}`);
     }
   }
 
