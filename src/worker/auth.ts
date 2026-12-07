@@ -12,6 +12,7 @@ import { TERMS_VERSION } from "../shared/legal";
 import type { User } from "../shared/types";
 import { fromBase64Url, randomToken, sha256, timingSafeEqual, toBase64Url } from "./crypto";
 import { passwordResetEmail, sendEmail, verifyEmailEmail } from "./email";
+import { verifyTotp } from "./totp";
 import type { Env } from "./env";
 import { HttpError, json } from "./http";
 
@@ -26,13 +27,15 @@ export type UserFields = {
   display_name: string;
   username: string | null;
   email_verified_at: string | null;
+  role?: string | null;
+  totp_enabled_at?: string | null;
 };
 interface UserRow extends UserFields {
   password_hash: string;
 }
 
 /** Columns for a UserFields row (prefix with "u." where needed). */
-export const USER_COLS = "id, email, display_name, username, email_verified_at";
+export const USER_COLS = "id, email, display_name, username, email_verified_at, role, totp_enabled_at";
 
 export const toUser = (r: UserFields): User => ({
   id: r.id,
@@ -40,6 +43,8 @@ export const toUser = (r: UserFields): User => ({
   name: r.display_name,
   username: r.username ?? "",
   emailVerified: Boolean(r.email_verified_at),
+  role: r.role ?? null,
+  twoFactor: Boolean(r.totp_enabled_at),
 });
 
 // ---------- usernames ----------
@@ -186,8 +191,9 @@ export function getUser(request: Request, env: Env): Promise<User | null> {
       const token = readCookie(request, COOKIE);
       if (!token) return null;
       const row = await env.DB.prepare(
-        `SELECT u.id, u.email, u.display_name, u.username, u.email_verified_at FROM sessions s JOIN users u ON u.id = s.user_id
-         WHERE s.id = ? AND s.expires_at > ?`,
+        `SELECT u.id, u.email, u.display_name, u.username, u.email_verified_at, u.role, u.totp_enabled_at
+         FROM sessions s JOIN users u ON u.id = s.user_id
+         WHERE s.id = ? AND s.expires_at > ? AND u.suspended_at IS NULL`,
       )
         .bind(await sha256(token), new Date().toISOString())
         .first<UserFields>();
@@ -242,16 +248,71 @@ export async function login(request: Request, env: Env, body: Record<string, unk
   const password = cleanPassword(body.password, false);
   await rateLimit(request, env, "login", email);
 
-  const row = await env.DB.prepare(`SELECT ${USER_COLS}, password_hash FROM users WHERE email = ?`)
+  const row = await env.DB.prepare(`SELECT ${USER_COLS}, password_hash, suspended_at FROM users WHERE email = ?`)
     .bind(email)
-    .first<UserRow>();
+    .first<UserRow & { suspended_at: string | null }>();
   const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
   if (!row || !ok) throw new HttpError(401, "Email or password is incorrect");
+  if (row.suspended_at) {
+    throw new HttpError(403, "This account has been suspended. Contact legal@pintroute.com if you think that's wrong.");
+  }
+
+  // Two-step login: the password was right, now ask for the authenticator code.
+  if (row.totp_enabled_at) {
+    const challenge = randomToken();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM login_challenges WHERE user_id = ? OR expires_at < ?").bind(
+        row.id,
+        new Date().toISOString(),
+      ),
+      env.DB.prepare("INSERT INTO login_challenges (id, user_id, expires_at) VALUES (?, ?, ?)").bind(
+        await sha256(challenge),
+        row.id,
+        new Date(Date.now() + 10 * 60_000).toISOString(),
+      ),
+    ]);
+    return json({ twoFactor: true, challenge });
+  }
 
   return json(
     { user: toUser(await ensureUsername(env, row)) },
     { headers: { "Set-Cookie": await startSession(env, row.id) } },
   );
+}
+
+/** POST /api/auth/login/2fa { challenge, code }: the second step, with an app code or a recovery code. */
+export async function loginTwoFactor(request: Request, env: Env, body: Record<string, unknown>): Promise<Response> {
+  const challenge = typeof body.challenge === "string" && body.challenge.length <= 100 ? body.challenge : "";
+  const code = typeof body.code === "string" ? body.code.trim().toLowerCase() : "";
+  const expired = new HttpError(401, "That took too long. Please log in again.");
+  if (!challenge || !code) throw new HttpError(400, "Enter the code from your authenticator app");
+  const id = await sha256(challenge);
+  const row = await env.DB.prepare(
+    `SELECT u.id, u.email, u.display_name, u.username, u.email_verified_at, u.role, u.totp_enabled_at,
+            u.totp_secret, u.recovery_codes
+     FROM login_challenges c JOIN users u ON u.id = c.user_id
+     WHERE c.id = ? AND c.expires_at > ? AND u.suspended_at IS NULL`,
+  )
+    .bind(id, new Date().toISOString())
+    .first<UserFields & { totp_secret: string | null; recovery_codes: string | null }>();
+  if (!row || !row.totp_secret) throw expired;
+  await rateLimit(request, env, "2fa", row.email);
+
+  let ok = await verifyTotp(row.totp_secret, code);
+  if (!ok && /^[a-z0-9]{4}-?[a-z0-9]{4}$/.test(code)) {
+    // A one-time recovery code: remove it once used.
+    const hash = await sha256(code.replace("-", "").replace(/^(.{4})/, "$1-"));
+    const codes: string[] = JSON.parse(row.recovery_codes ?? "[]");
+    if (codes.includes(hash)) {
+      ok = true;
+      await env.DB.prepare("UPDATE users SET recovery_codes = ? WHERE id = ?")
+        .bind(JSON.stringify(codes.filter((c) => c !== hash)), row.id)
+        .run();
+    }
+  }
+  if (!ok) throw new HttpError(401, "That code isn't right. Check your authenticator app and try again.");
+  await env.DB.prepare("DELETE FROM login_challenges WHERE id = ?").bind(id).run();
+  return json({ user: toUser(row) }, { headers: { "Set-Cookie": await startSession(env, row.id) } });
 }
 
 export async function logout(request: Request, env: Env): Promise<Response> {
@@ -353,6 +414,8 @@ export async function resetPassword(env: Env, body: Record<string, unknown>): Pr
     .bind(reset.user_id)
     .first<UserFields>();
   if (!user) throw invalid;
+  // With two-step login on, a reset link alone mustn't log anyone in: they log in with the new password and a code.
+  if (user.totp_enabled_at) return json({ user: null, loginRequired: true });
   return json(
     { user: toUser(await ensureUsername(env, user)) },
     { headers: { "Set-Cookie": await startSession(env, user.id) } },

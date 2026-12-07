@@ -3,16 +3,9 @@ import { Link, useNavigate } from "react-router-dom";
 import { MIN_PUBLIC_STOPS, type Crawl } from "../../shared/types";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { LEGAL } from "../legal/config";
 import { savedCrawls } from "../storage";
+import { ReportButton } from "./ReportSheet";
 import { RatingBadge, StarInput } from "./Stars";
-
-/** Opens an email to us about a crawl (spam, offensive content, …). */
-export function reportUrl(slug: string): string {
-  const subject = encodeURIComponent(`Report: crawl ${slug}`);
-  const body = encodeURIComponent(`Crawl: ${location.origin}/c/${slug}\nWhat's wrong with it:\n`);
-  return `mailto:${LEGAL.email}?subject=${subject}&body=${body}`;
-}
 
 /** Shown to visitors of a public crawl: who made it, its rating, and Copy / Rate / Report. */
 export function PublicCrawlPanel({ crawl, onChange }: { crawl: Crawl; onChange: (c: Crawl) => void }) {
@@ -65,8 +58,6 @@ export function PublicCrawlPanel({ crawl, onChange }: { crawl: Crawl; onChange: 
     }
   }
 
-  const report = reportUrl(crawl.slug);
-
   return (
     <section className="card public-panel" aria-label="Community">
       <div className="stack">
@@ -114,9 +105,7 @@ export function PublicCrawlPanel({ crawl, onChange }: { crawl: Crawl; onChange: 
             <button className="btn btn-primary btn-small" onClick={copy} disabled={busy === "copy"}>
               {busy === "copy" ? "Copying…" : user ? "Copy to my crawls" : "Log in to copy"}
             </button>
-            <a className="small-link muted" href={report}>
-              Report
-            </a>
+            <ReportButton slug={crawl.slug} className="small-link muted" />
             {isAdmin && (
               <button className="text-btn danger" onClick={unpublish} disabled={busy === "unpublish"}>
                 Unpublish (admin)

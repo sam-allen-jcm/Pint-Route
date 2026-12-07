@@ -62,7 +62,10 @@ pages and say so in your reply:
 
 | Data | Where | Retention |
 | --- | --- | --- |
-| Account: email, display name (private), username (public), PBKDF2 password hash, terms version and acceptance time, email verified time | D1 `users` | Until the user deletes the account (My account → `POST /api/me/delete`, removes account, crawls, stops, ratings, sessions, tokens) or asks by email. D1 Time Travel backups up to 30 days |
+| Account: email, display name (private), username (public), PBKDF2 password hash, terms version and acceptance time, email verified time, `role` ('admin' or NULL), `suspended_at` | D1 `users` | Until the user deletes the account (My account → `POST /api/me/delete`, or an admin deletes it; both use `deleteUserData` in `src/worker/account.ts`: removes account, crawls, stops, ratings, sessions, tokens, 2FA data, unlinks their reports) or asks by email. Suspended accounts kept until deleted. D1 Time Travel backups up to 30 days |
+| Two-step login (opt-in): TOTP secret (`totp_secret`, `totp_pending` during setup), SHA-256 hashes of 10 recovery codes, `totp_enabled_at` | D1 `users`; pending logins in `login_challenges` (SHA-256 id, 10 min) | Until turned off or account deleted; a recovery code is removed when used. Expired challenges deleted on next login / overview load |
+| Reports: crawl id/slug/name, reason, details (≤500 chars), reporter user id if logged in, status/outcome, resolving admin | D1 `reports` (`POST /api/crawls/:slug/report`) | Resolved reports deleted 12 months after resolution (lazy clean-up in `overview()` in `src/worker/admin.ts`). Reporter id nulled if they delete their account |
+| Admin audit log: admin id and username, action, target (venue slug, user id, crawl slug), JSON detail (may hold old/new usernames) | D1 `admin_audit` (`audit()` in `src/worker/admin.ts`) | 2 years (same lazy clean-up) |
 | Ratings: user id, crawl id, 1–5 stars, timestamps | D1 `ratings` | Until removed, crawl deleted or account deleted. Only average and count are ever shown |
 | Email verification tokens (SHA-256, expiry) | D1 `email_verifications` | 3 days validity; deleted when used, superseded, or (expired) when anyone is next sent a link |
 | Sessions (SHA-256 of cookie token, expiry) | D1 `sessions`, cookie `pr_session` | 30 days / logout / password reset |
@@ -103,11 +106,20 @@ Accounts that existed before verification was added were marked verified by migr
 **Community:** usernames are checked by `src/shared/username.ts` (format, reserved names, a small
 block list); blank at sign-up means one is generated, and older accounts get one on first use.
 Public crawls need the owner's email confirmed and at least 2 pubs. Ratings need a confirmed email
-(creators may rate their own; the crawl page discloses it). Moderation is by hand: the Report link emails legal@pintroute.com
-and admins (ADMIN_EMAILS) get an "Unpublish" button on public crawls.
+(creators may rate their own; the crawl page discloses it). Moderation: the Report link opens a form
+(`ReportSheet.tsx`) that files a report into the admin dashboard (`/admin/crawls`), where admins dismiss,
+unpublish or delete. Admins also get an "Unpublish" button on public crawls.
+
+**Admin dashboard (`/admin`, `src/worker/admin.ts`, `src/client/pages/admin/`):** Overview, Pubs (edit, bulk
+approve/hide, add by hand), Imports (FSA + Google check), Users (rename, confirm email, log out everywhere,
+suspend, make/remove admin, delete), Crawls & reports, Stats, Activity log. Admins are `users.role = 'admin'`;
+`ADMIN_EMAILS` still works as a fallback. Every admin write must call `audit()`. Admins can't suspend, demote
+or delete themselves, and must remove another admin's role before suspending or deleting them. Two-step login
+(TOTP, `src/worker/totp.ts`) is available to everyone and nagged for admins; password reset does not log a
+2FA account in.
 
 ## Known gaps to close
 
-- Moderation is manual (Report link by email, admin Unpublish). No admin tool for renaming
-  usernames yet; do it in D1 if needed.
+- Moderation is manual (reports reviewed in `/admin/crawls`); no automatic filtering beyond the link and
+  username checks. Two-step login is not yet *required* for admins (only prompted).
 - No cleanup job yet for long-unused guest crawls (the policy only says we *may* delete them).

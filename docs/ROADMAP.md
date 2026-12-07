@@ -24,7 +24,7 @@ with whom?* Answer that well on a phone in under 10 seconds and the rest follows
 | Phase | What | Rough size | Depends on |
 | --- | --- | --- | --- |
 | **0. Foundations** | Security hardening, automated tests and CI, admin roles, our own `venues` table seeded from open data, start counting anonymous daily visits per venue | 2–3 weeks | – |
-| **1. Venue directory** | **First version built (17 Nov 2026):** FSA import, search, near me, area pages, pub pages linked to Google, add to a crawl, map (`/pubs/map`), regions → towns → villages, better pub/club/other detection and admin corrections (28 Nov); Google check decides what's listed, new home page and town lists with distances (7 Dec). Next: the admin control dashboard, then venue ratings (section 5). Still to do: feature filters (needs 3), SEO pages, breweries (FSA lists them under other types) | 3–4 weeks | 0 |
+| **1. Venue directory** | **First version built (17 Nov 2026):** FSA import, search, near me, area pages, pub pages linked to Google, add to a crawl, map (`/pubs/map`), regions → towns → villages, better pub/club/other detection and admin corrections (28 Nov); Google check decides what's listed, new home page and town lists with distances (7 Dec). Admin control dashboard built (7 Dec: overview, pubs, imports, users, crawls & reports, activity log, two-step login). Next: venue ratings (section 5). Still to do: feature filters (needs 3), SEO pages, breweries (FSA lists them under other types) | 3–4 weeks | 0 |
 | **2. For Businesses** | Claim a venue, verify the claimant, owner dashboard, edit profile, Business Terms | 3–4 weeks | 1 |
 | **3. Features and sport** | Structured features (pool, darts, Sky/TNT, garden, dogs…), crowd-confirmed; "showing the match" listings | 3–4 weeks | 1 (2 for owner edits) |
 | **4. Beer** | Breweries and beer catalogue, tap lists with freshness, snap-the-board photo import, crowd pint prices | 4–6 weeks | 2 |
@@ -758,11 +758,12 @@ links; secrets in Cloudflare (never in git); restricted Google keys; budget visi
   **Turnstile** (Cloudflare's privacy-friendly CAPTCHA) on sign-up, claim, report and review
   forms. Add edge rate-limiting rules as well as the Worker ones. Turnstile is a new
   processor, so the cookie/Privacy pages need checking.
-- **Admin roles in the database** instead of the `ADMIN_EMAILS` secret, with every admin action
-  written to an audit log.
-- **2-factor sign-in** (passkeys or an authenticator app): optional for everyone, **required
-  for business and admin accounts**. Also a "log out of all devices" button and a list of
-  active sessions.
+- ~~**Admin roles in the database** instead of the `ADMIN_EMAILS` secret, with every admin action
+  written to an audit log.~~ **Done 7 Dec 2026** (`users.role`, `admin_audit`; `ADMIN_EMAILS` kept as fallback).
+- **2-factor sign-in**: authenticator-app codes with recovery codes **done 7 Dec 2026**, optional
+  for everyone and prompted for admins. Still to do: **require** it for admin and business
+  accounts, passkeys, code replay protection, a "log out of all devices" button for users
+  (admins can already do it per user) and a list of active sessions.
 - **Automated tests and CI:** there are none yet. Add API tests (accounts, permissions,
   visibility rules) and run type-check, build and tests on every push *before* Cloudflare
   deploys. This is the biggest current risk as the codebase grows.

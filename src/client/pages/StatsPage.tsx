@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import type { GoogleQuotaResponse, StatsResponse } from "../../shared/types";
 import { api } from "../api";
+import { AdminLayout } from "../components/AdminLayout";
 import { useAuth } from "../auth";
 import { countries } from "../countries";
 
@@ -77,7 +77,7 @@ function sumSeries(stats: StatsResponse, events: string[]): number[] {
 }
 
 export function StatsPage() {
-  const { user, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
   const [days, setDays] = useState<(typeof RANGES)[number]>(30);
   const [stats, setStats] = useState<StatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,33 +95,11 @@ export function StatsPage() {
     };
   }, [days, isAdmin]);
 
-  if (user === undefined) return <main className="page center muted">Loading…</main>;
-  if (!isAdmin) {
-    return (
-      <main className="page narrow center">
-        <div className="empty">
-          <h1>Not available</h1>
-          <p className="muted">This page is only for the Pint Route team.</p>
-          <Link className="btn btn-primary" to={user ? "/" : "/login?next=/stats"}>
-            {user ? "Back to Pint Route" : "Log in"}
-          </Link>
-        </div>
-      </main>
-    );
-  }
-
   const countryName = new Map(countries().map((c) => [c.code, c.name]));
 
   return (
-    <main className="page stats">
+    <AdminLayout title="Usage stats">
       <header className="stats-header">
-        <Link to="/" className="auth-brand">
-          🍺 Pint Route
-        </Link>
-        <h1>Usage stats</h1>
-        <p className="small">
-          <Link to="/admin/venues">Pub database (import from the Food Standards Agency) ›</Link>
-        </p>
         <p className="muted small">
           Anonymous counts of what people do in the app. Visitors, page views and traffic sources are in{" "}
           <a href="https://dash.cloudflare.com/?to=/:account/web-analytics" target="_blank" rel="noreferrer">
@@ -208,7 +186,7 @@ export function StatsPage() {
           </section>
         </>
       )}
-    </main>
+    </AdminLayout>
   );
 }
 

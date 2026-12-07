@@ -7,9 +7,11 @@ import type { Env } from "./env";
 import { getArea } from "./google";
 import { HttpError } from "./http";
 
+/** Admins: role "admin" in the database, or listed in the ADMIN_EMAILS secret (so the owner can't be locked out). */
 export function isAdmin(user: User | null, env: Env): boolean {
-  if (!user || !env.ADMIN_EMAILS) return false;
-  const admins = env.ADMIN_EMAILS.split(",").map((e) => e.trim().toLowerCase());
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  const admins = (env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase());
   return admins.includes(user.email.toLowerCase());
 }
 

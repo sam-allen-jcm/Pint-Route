@@ -8,10 +8,12 @@ interface AuthState {
   user: User | null | undefined;
   /** True for the owner account(s) allowed to see /stats. */
   isAdmin: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  /** Resolves to a challenge when two-step login needs a code next (then call loginWithCode). */
+  login: (email: string, password: string) => Promise<string | null>;
+  loginWithCode: (challenge: string, code: string) => Promise<void>;
   register: (name: string, email: string, password: string, username?: string) => Promise<void>;
-  /** Sets a new password from a reset link and logs in. */
-  resetPassword: (token: string, password: string) => Promise<void>;
+  /** Sets a new password from a reset link and logs in (false: two-step login is on, so log in normally). */
+  resetPassword: (token: string, password: string) => Promise<boolean>;
   logout: () => Promise<void>;
   /** Re-reads the logged-in user (e.g. after confirming the email address). */
   refresh: () => Promise<void>;
@@ -51,26 +53,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refresh();
   }, [refresh]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const u = await api.login(email, password);
-    await claimDeviceCrawls();
-    setUser(u);
-    await refresh();
-  }, [refresh]);
+  const login = useCallback(
+    async (email: string, password: string) => {
+      const r = await api.login(email, password);
+      if (r.challenge) return r.challenge;
+      await claimDeviceCrawls();
+      setUser(r.user ?? null);
+      await refresh();
+      return null;
+    },
+    [refresh],
+  );
 
-  const register = useCallback(async (name: string, email: string, password: string, username = "") => {
-    const u = await api.register(name, email, password, username);
-    await claimDeviceCrawls();
-    setUser(u);
-    await refresh();
-  }, [refresh]);
+  const loginWithCode = useCallback(
+    async (challenge: string, code: string) => {
+      const u = await api.loginTwoFactor(challenge, code);
+      await claimDeviceCrawls();
+      setUser(u);
+      await refresh();
+    },
+    [refresh],
+  );
 
-  const resetPassword = useCallback(async (token: string, password: string) => {
-    const u = await api.resetPassword(token, password);
-    await claimDeviceCrawls();
-    setUser(u);
-    await refresh();
-  }, [refresh]);
+  const register = useCallback(
+    async (name: string, email: string, password: string, username = "") => {
+      const u = await api.register(name, email, password, username);
+      await claimDeviceCrawls();
+      setUser(u);
+      await refresh();
+    },
+    [refresh],
+  );
+
+  const resetPassword = useCallback(
+    async (token: string, password: string) => {
+      const u = await api.resetPassword(token, password);
+      if (!u) return false;
+      await claimDeviceCrawls();
+      setUser(u);
+      await refresh();
+      return true;
+    },
+    [refresh],
+  );
 
   /** After the account is deleted server-side: forget this device's crawls too. */
   const forget = useCallback(() => {
@@ -94,8 +119,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, isAdmin, login, register, resetPassword, logout, refresh, forget }),
-    [user, isAdmin, login, register, resetPassword, logout, refresh, forget],
+    () => ({ user, isAdmin, login, loginWithCode, register, resetPassword, logout, refresh, forget }),
+    [user, isAdmin, login, loginWithCode, register, resetPassword, logout, refresh, forget],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

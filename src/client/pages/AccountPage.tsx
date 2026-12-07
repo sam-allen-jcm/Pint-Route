@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { MIN_PUBLIC_STOPS, type CrawlSummary } from "../../shared/types";
@@ -12,7 +13,7 @@ import { VerifyBanner } from "../components/VerifyBanner";
 import { savedCrawls } from "../storage";
 
 export function AccountPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   // Logged out or deleted from here: go home, not to the log-in page.
   const wasLoggedIn = useRef(false);
   if (user) wasLoggedIn.current = true;
@@ -28,10 +29,17 @@ export function AccountPage() {
         </p>
       </header>
       <VerifyBanner className="banner home-verify" />
+      {isAdmin && !user.twoFactor && (
+        <p className="banner warn-banner">
+          You're an admin. Please turn on <a href="#security">two-step login</a> below, so a stolen password alone can't
+          open the admin dashboard.
+        </p>
+      )}
       <MyCrawls />
       <ProfileSection />
       <EmailSection />
       <PasswordSection />
+      <SecuritySection />
       <DataSection />
       <DeleteSection />
       <SiteFooter />
@@ -474,6 +482,181 @@ function PasswordSection() {
               {form.busy ? "Saving…" : "Change password"}
             </button>
             <button type="button" className="text-btn" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      <Feedback error={form.error} done={form.done} />
+    </Section>
+  );
+}
+
+/** Two-step login (authenticator app codes), with one-time recovery codes. */
+function SecuritySection() {
+  const { user, refresh } = useAuth();
+  const [step, setStep] = useState<"idle" | "password" | "scan" | "codes" | "disable">("idle");
+  const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
+  const [setup, setSetup] = useState<{ secret: string; otpauth: string; qr: string } | null>(null);
+  const [recovery, setRecovery] = useState<string[]>([]);
+  const form = useForm();
+  const on = Boolean(user?.twoFactor);
+
+  const reset = () => {
+    setPassword("");
+    setCode("");
+  };
+
+  function start(e: FormEvent) {
+    e.preventDefault();
+    form.run(async () => {
+      const r = await api.twoFactorSetup(password);
+      const qr = await QRCode.toDataURL(r.otpauth, { margin: 1, width: 200 });
+      setSetup({ ...r, qr });
+      reset();
+      setStep("scan");
+    });
+  }
+
+  function enable(e: FormEvent) {
+    e.preventDefault();
+    form.run(async () => {
+      const r = await api.twoFactorEnable(code.trim());
+      setRecovery(r.recoveryCodes);
+      setSetup(null);
+      reset();
+      setStep("codes");
+      await refresh();
+    });
+  }
+
+  function disable(e: FormEvent) {
+    e.preventDefault();
+    form.run(async () => {
+      await api.twoFactorDisable(password, code.trim());
+      reset();
+      setStep("idle");
+      await refresh();
+      return "Two-step login is off.";
+    });
+  }
+
+  return (
+    <Section title="Two-step login">
+      <span id="security" />
+      <p className="small muted">
+        {on
+          ? "On ✓ When you log in, we'll also ask for a code from your authenticator app."
+          : "Add a second check when you log in: a 6-digit code from an authenticator app (such as Google Authenticator, Microsoft Authenticator or 1Password)."}
+      </p>
+      {step === "idle" && (
+        <div className="public-actions">
+          {on ? (
+            <button className="text-btn danger" onClick={() => setStep("disable")}>
+              Turn off two-step login
+            </button>
+          ) : (
+            <button className="btn btn-primary btn-small" onClick={() => setStep("password")}>
+              Set up two-step login
+            </button>
+          )}
+        </div>
+      )}
+      {step === "password" && (
+        <form onSubmit={start} className="stack" noValidate>
+          <label className="field">
+            <span>Your password</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+            />
+          </label>
+          <div className="public-actions">
+            <button className="btn btn-primary btn-small" disabled={form.busy || !password}>
+              Continue
+            </button>
+            <button type="button" className="text-btn" onClick={() => setStep("idle")}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {step === "scan" && setup && (
+        <form onSubmit={enable} className="stack" noValidate>
+          <p className="small">
+            1. Scan this with your authenticator app. On this phone? <a href={setup.otpauth}>Open it in your app</a>, or
+            type in the key.
+          </p>
+          <img src={setup.qr} alt="QR code for your authenticator app" width={200} height={200} className="totp-qr" />
+          <p className="small">
+            Key: <code className="totp-key">{setup.secret.replace(/(.{4})/g, "$1 ").trim()}</code>
+          </p>
+          <label className="field">
+            <span>2. Enter the 6-digit code it shows</span>
+            <input
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+            />
+          </label>
+          <div className="public-actions">
+            <button className="btn btn-primary btn-small" disabled={form.busy || code.trim().length !== 6}>
+              Turn on
+            </button>
+            <button type="button" className="text-btn" onClick={() => setStep("idle")}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+      {step === "codes" && (
+        <div className="stack">
+          <p className="small">
+            <strong>Two-step login is on.</strong> Save these recovery codes somewhere safe (a password manager is
+            ideal). Each one works once, if you lose your phone. You won't see them again.
+          </p>
+          <ul className="recovery-codes">
+            {recovery.map((c) => (
+              <li key={c}>
+                <code>{c}</code>
+              </li>
+            ))}
+          </ul>
+          <div className="public-actions">
+            <button className="text-btn" onClick={() => navigator.clipboard?.writeText(recovery.join("\n"))}>
+              Copy codes
+            </button>
+            <button className="btn btn-primary btn-small" onClick={() => setStep("idle")}>
+              I've saved them
+            </button>
+          </div>
+        </div>
+      )}
+      {step === "disable" && (
+        <form onSubmit={disable} className="stack" noValidate>
+          <label className="field">
+            <span>Your password</span>
+            <input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+            />
+          </label>
+          <label className="field">
+            <span>Code from your app</span>
+            <input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" maxLength={6} />
+          </label>
+          <div className="public-actions">
+            <button className="btn btn-small btn-danger" disabled={form.busy || !password || code.trim().length !== 6}>
+              Turn off
+            </button>
+            <button type="button" className="text-btn" onClick={() => setStep("idle")}>
               Cancel
             </button>
           </div>

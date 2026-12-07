@@ -41,6 +41,41 @@ export function PrivacyPage() {
           </tr>
           <tr>
             <td>
+              <strong>Two-step login</strong> (only if you turn it on): the secret key your authenticator app shares
+              with us, your one-time recovery codes (stored only as one-way hashes), and when you turned it on
+            </td>
+            <td>To check the codes when you log in, so a stolen password alone can't open your account</td>
+            <td>Contract; legitimate interests (account security)</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Account status</strong>: whether your account is an admin (team) account, and whether and when it
+              was suspended
+            </td>
+            <td>To control who can use the admin tools, and to stop suspended accounts logging in</td>
+            <td>Legitimate interests (running and protecting the service)</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Reports</strong>: if you report a crawl, the crawl, the reason you pick, any details you write
+              and, if you're logged in, your account
+            </td>
+            <td>
+              To review the report and act on it, and to spot misuse of the report button. We don't tell the crawl's
+              creator who reported it
+            </td>
+            <td>Legitimate interests (keeping {service} safe and lawful)</td>
+          </tr>
+          <tr>
+            <td>
+              <strong>Admin activity log</strong>: a record of each change our team makes using the admin tools (who,
+              what, when), which can include the username or account number affected
+            </td>
+            <td>Accountability and security: so changes to accounts, crawls and listings can be checked and undone</td>
+            <td>Legitimate interests</td>
+          </tr>
+          <tr>
+            <td>
               <strong>Agreement record</strong>: the date and version of the Terms and this policy you accepted
             </td>
             <td>To show what you agreed to</td>
@@ -206,6 +241,15 @@ export function PrivacyPage() {
         handles it under its own privacy policy.
       </p>
 
+      <h3>Our team and moderation</h3>
+      <p>
+        A small number of people who run {service} have <strong>admin access</strong>. They can see account details
+        (including email addresses), crawls and reports so they can run the service, answer requests and deal with
+        problems. They can correct pub listings, confirm an email address by hand, change a username that breaks our
+        Terms, log an account out, suspend or delete an account, and make a crawl private or delete it. Every one of
+        these actions is recorded in the admin activity log. Admin access is protected by two-step login.
+      </p>
+
       <h3>Pub listings</h3>
       <p>
         Our pub directory is made from the Food Standards Agency's public food hygiene rating data (business name,
@@ -287,6 +331,22 @@ export function PrivacyPage() {
           <strong>Login sessions</strong>: 30 days, or until you log out or reset your password.
         </li>
         <li>
+          <strong>Two-step login</strong>: the key and recovery codes are kept until you turn two-step login off or
+          delete your account; each recovery code is deleted once used. A login waiting for its code expires after 10
+          minutes.
+        </li>
+        <li>
+          <strong>Reports</strong>: until we've dealt with them, then deleted 12 months after they're resolved. If you
+          delete your account, any reports you made are kept for that time without the link to your account.
+        </li>
+        <li>
+          <strong>Admin activity log</strong>: 2 years.
+        </li>
+        <li>
+          <strong>Suspended accounts</strong>: kept, with their crawls private, until we or the account holder delete
+          them, so the suspension can be reviewed or lifted.
+        </li>
+        <li>
           <strong>Password reset links</strong>: valid for 1 hour, and deleted once used or replaced.
         </li>
         <li>
@@ -316,9 +376,10 @@ export function PrivacyPage() {
       <h2>8. Keeping your data safe</h2>
       <p>
         Everything is sent over encrypted HTTPS. Passwords are stored only as salted, slow one-way hashes. Session and
-        reset tokens are stored only in hashed form. Repeated login attempts, searches and crawl creation are
-        rate-limited. No system is perfectly secure, but if a breach puts your rights at risk we'll tell you and the
-        Information Commissioner's Office as the law requires.
+        reset tokens are stored only in hashed form. You can turn on two-step login (codes from an authenticator app) in
+        My account. Repeated login attempts, codes, reports, searches and crawl creation are rate-limited. No system is
+        perfectly secure, but if a breach puts your rights at risk we'll tell you and the Information Commissioner's
+        Office as the law requires.
       </p>
 
       <h2>9. Your rights</h2>

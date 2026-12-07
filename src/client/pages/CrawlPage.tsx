@@ -24,7 +24,8 @@ import { SiteFooter } from "../components/SiteFooter";
 import { StopCard } from "../components/StopCard";
 import { useAuth } from "../auth";
 import { VerifyBanner } from "../components/VerifyBanner";
-import { PublicCrawlPanel, PublishCard, reportUrl } from "../components/PublicCrawl";
+import { PublicCrawlPanel, PublishCard } from "../components/PublicCrawl";
+import { ReportButton } from "../components/ReportSheet";
 import { CrawlNameEditor } from "../components/CrawlNameEditor";
 import { formatDistance, formatDuration } from "../format";
 import { savedCrawls } from "../storage";
@@ -625,9 +626,7 @@ export function CrawlPage() {
                   or <Link to={`/login?next=${encodeURIComponent(`/c/${slug}`)}`}>log in</Link> if it's yours.
                 </>
               )}{" "}
-              <a className="banner-report" href={reportUrl(slug)}>
-                Report
-              </a>
+              <ReportButton slug={slug} className="banner-report" />
             </div>
           )}
           {actionError && (

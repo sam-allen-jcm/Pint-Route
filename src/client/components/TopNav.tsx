@@ -22,8 +22,8 @@ export function TopNav({ brand = false }: { brand?: boolean }) {
       {user === undefined ? null : user ? (
         <>
           {isAdmin && (
-            <NavLink to="/stats" className="text-btn">
-              Stats
+            <NavLink to="/admin" className="text-btn">
+              Admin
             </NavLink>
           )}
           <NavLink to="/account" className="btn btn-small btn-ghost">

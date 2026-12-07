@@ -653,7 +653,12 @@ export async function adminUpdateVenue(
     sets.push("status = ?");
     values.push(body.hidden ? "hidden" : "active");
     // Showing a venue is an admin's approval: it's listed even if Google didn't confirm it.
-    if (!body.hidden) sets.push("verified = 1");
+    if (!body.hidden) {
+      sets.push("verified = 1");
+      // Approving a club/"other" lists it as a pub unless a type was chosen too.
+      if (typeof body.kind !== "string")
+        sets.push("kind = CASE WHEN kind IN ('club', 'other') THEN 'pub' ELSE kind END");
+    }
   }
   if (!sets.length) throw new HttpError(400, "Nothing to update");
   const res = await env.DB.prepare(

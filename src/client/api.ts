@@ -1,4 +1,11 @@
 import type {
+  AdminCrawlRow,
+  AdminOverview,
+  AdminReport,
+  AdminUserDetail,
+  AdminUserRow,
+  AdminVenueRow,
+  AuditEntry,
   Crawl,
   CrawlRoute,
   Bounds,
@@ -73,17 +80,92 @@ export const api = {
       body: JSON.stringify({ name, email, password, username: username.trim() || undefined, acceptTerms: true }),
     }).then((r) => r.user);
   },
+  /** Either logs in (user) or, with two-step login on, returns a challenge for the code step. */
   login(email: string, password: string) {
-    return request<{ user: User }>("/api/auth/login", {
+    return request<{ user?: User; twoFactor?: boolean; challenge?: string }>("/api/auth/login", {
       method: "POST",
       body: JSON.stringify({ email, password }),
+    });
+  },
+  loginTwoFactor(challenge: string, code: string) {
+    return request<{ user: User }>("/api/auth/login/2fa", {
+      method: "POST",
+      body: JSON.stringify({ challenge, code }),
     }).then((r) => r.user);
+  },
+  twoFactorSetup(password: string) {
+    return request<{ secret: string; otpauth: string }>("/api/me/2fa/setup", {
+      method: "POST",
+      body: JSON.stringify({ password }),
+    });
+  },
+  twoFactorEnable(code: string) {
+    return request<{ recoveryCodes: string[] }>("/api/me/2fa/enable", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+  },
+  twoFactorDisable(password: string, code: string) {
+    return request<{ ok: true }>("/api/me/2fa/disable", { method: "POST", body: JSON.stringify({ password, code }) });
+  },
+  reportCrawl(slug: string, reason: string, details: string) {
+    return request<{ ok: true }>(`/api/crawls/${slug}/report`, {
+      method: "POST",
+      body: JSON.stringify({ reason, details }),
+    });
+  },
+
+  // ---- admin dashboard ----
+  adminOverview() {
+    return request<AdminOverview>("/api/admin/overview");
+  },
+  adminAudit(page = 0) {
+    return request<{ entries: AuditEntry[]; nextPage: number | null }>(`/api/admin/audit?page=${page}`);
+  },
+  adminPubs(params: URLSearchParams) {
+    return request<{ venues: AdminVenueRow[]; total: number; nextPage: number | null }>(`/api/admin/pubs?${params}`);
+  },
+  adminAddPub(body: Record<string, string>) {
+    return request<{ slug: string }>("/api/admin/pubs", { method: "POST", body: JSON.stringify(body) });
+  },
+  adminBulkPubs(slugs: string[], action: "approve" | "hide" | "show") {
+    return request<{ changed: number }>("/api/admin/pubs/bulk", {
+      method: "POST",
+      body: JSON.stringify({ slugs, action }),
+    });
+  },
+  adminUsers(params: URLSearchParams) {
+    return request<{ users: AdminUserRow[]; total: number; nextPage: number | null }>(`/api/admin/users?${params}`);
+  },
+  adminUser(id: number) {
+    return request<AdminUserDetail>(`/api/admin/users/${id}`);
+  },
+  adminUserAction(id: number, action: string, extra: Record<string, string> = {}) {
+    return request<AdminUserDetail>(`/api/admin/users/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ action, ...extra }),
+    });
+  },
+  adminDeleteUser(id: number) {
+    return request<{ ok: true }>(`/api/admin/users/${id}`, { method: "DELETE" });
+  },
+  adminCrawls(params: URLSearchParams) {
+    return request<{ crawls: AdminCrawlRow[]; total: number; nextPage: number | null }>(`/api/admin/crawls?${params}`);
+  },
+  adminCrawlAction(slug: string, action: "unpublish" | "delete") {
+    return request<{ ok: true }>(`/api/admin/crawls/${slug}`, { method: "POST", body: JSON.stringify({ action }) });
+  },
+  adminReports(status: "open" | "resolved") {
+    return request<{ reports: AdminReport[] }>(`/api/admin/reports?status=${status}`).then((r) => r.reports);
+  },
+  adminResolveReport(id: number, outcome: "dismissed" | "unpublished" | "deleted") {
+    return request<{ ok: true }>(`/api/admin/reports/${id}`, { method: "POST", body: JSON.stringify({ outcome }) });
   },
   forgotPassword(email: string) {
     return request<{ ok: true }>("/api/auth/forgot", { method: "POST", body: JSON.stringify({ email }) });
   },
   resetPassword(token: string, password: string) {
-    return request<{ user: User }>("/api/auth/reset", {
+    return request<{ user: User | null; loginRequired?: boolean }>("/api/auth/reset", {
       method: "POST",
       body: JSON.stringify({ token, password }),
     }).then((r) => r.user);
@@ -159,7 +241,9 @@ export const api = {
     return request<{ authorities: FsaAuthority[] }>("/api/admin/venues/authorities").then((r) => r.authorities);
   },
   discoveryPlan(authorityId: number) {
-    return request<{ startedAt: string; cells: DiscoveryBox[] }>(`/api/admin/venues/discover/plan?authorityId=${authorityId}`);
+    return request<{ startedAt: string; cells: DiscoveryBox[] }>(
+      `/api/admin/venues/discover/plan?authorityId=${authorityId}`,
+    );
   },
   discoverCell(authorityId: number, cell: DiscoveryBox) {
     return request<{ found: number; matched: number; candidates: number; saturated: boolean }>(
@@ -220,7 +304,8 @@ export const api = {
   searchPlaces(q: string, near: LatLng | null, bias: Bounds | null = null) {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
-    if (bias) params.set("bias", [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((n) => n.toFixed(4)).join(","));
+    if (bias)
+      params.set("bias", [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((n) => n.toFixed(4)).join(","));
     if (near) {
       params.set("lat", near.lat.toFixed(5));
       params.set("lng", near.lng.toFixed(5));
@@ -260,7 +345,8 @@ export const api = {
   suggestAnywhere(q: string, countryCode: string | null, bias: Bounds | null, sessionToken: string) {
     const params = new URLSearchParams({ q, session: sessionToken });
     if (countryCode) params.set("country", countryCode);
-    if (bias) params.set("bias", [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((n) => n.toFixed(4)).join(","));
+    if (bias)
+      params.set("bias", [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((n) => n.toFixed(4)).join(","));
     return request<{ places: CitySuggestion[] }>(`/api/places/anywhere?${params}`).then((r) => r.places);
   },
   /** Any combination of crawl settings (meeting point, start time, …). */
@@ -305,7 +391,12 @@ export const api = {
       editToken,
     });
   },
-  updateStop(slug: string, stopId: number, patch: { visitedOn?: string | null; note?: string | null }, editToken: string | null) {
+  updateStop(
+    slug: string,
+    stopId: number,
+    patch: { visitedOn?: string | null; note?: string | null },
+    editToken: string | null,
+  ) {
     return request<Stop>(`/api/crawls/${slug}/stops/${stopId}`, {
       method: "PATCH",
       body: JSON.stringify(patch),

@@ -1,6 +1,7 @@
 // "My Account": profile, email and password changes, data export and self-serve deletion.
 
 import { sha256 } from "./crypto";
+import { newRecoveryCodes, newTotpSecret, otpauthUrl, verifyTotp } from "./totp";
 import {
   COOKIE,
   USER_COLS,
@@ -125,9 +126,10 @@ export async function changeEmail(
 /** GET /api/me/export: everything we hold about the account, as JSON. */
 export async function exportData(request: Request, env: Env): Promise<Response> {
   const user = await requireUser(request, env);
-  const [account, crawls, stops, ratings] = await env.DB.batch([
+  const [account, crawls, stops, ratings, reports] = await env.DB.batch([
     env.DB.prepare(
-      `SELECT email, display_name, username, created_at, email_verified_at, terms_version, terms_accepted_at
+      `SELECT email, display_name, username, created_at, email_verified_at, terms_version, terms_accepted_at,
+              role, suspended_at, totp_enabled_at AS two_step_login_since
        FROM users WHERE id = ?`,
     ).bind(user.id),
     env.DB.prepare(
@@ -143,6 +145,10 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
       `SELECT c.slug AS crawl, c.name AS crawl_name, r.stars, r.created_at, r.updated_at
        FROM ratings r JOIN crawls c ON c.id = r.crawl_id WHERE r.user_id = ?`,
     ).bind(user.id),
+    env.DB.prepare(
+      `SELECT crawl_slug, crawl_name, reason, details, status, outcome, created_at
+       FROM reports WHERE reporter_id = ? ORDER BY created_at`,
+    ).bind(user.id),
   ]);
   const stopsBySlug = new Map<string, unknown[]>();
   for (const s of stops.results as { slug: string }[]) {
@@ -155,6 +161,7 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
     account: account.results[0] ?? null,
     crawls: (crawls.results as { slug: string }[]).map((c) => ({ ...c, stops: stopsBySlug.get(c.slug) ?? [] })),
     ratingsGiven: ratings.results,
+    reportsMade: reports.results,
   };
   return new Response(JSON.stringify(data, null, 2), {
     headers: {
@@ -174,20 +181,79 @@ export async function deleteAccount(
 ): Promise<Response> {
   const user = await requireUser(request, env);
   await confirmPassword(request, env, user.id, user.email, body.password);
-  const mine = "SELECT id FROM crawls WHERE owner_id = ?";
-  await env.DB.batch([
-    env.DB.prepare(`DELETE FROM ratings WHERE user_id = ? OR crawl_id IN (${mine})`).bind(user.id, user.id),
-    env.DB.prepare(`DELETE FROM stops WHERE crawl_id IN (${mine})`).bind(user.id),
-    env.DB.prepare("DELETE FROM crawls WHERE owner_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM password_resets WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM email_verifications WHERE user_id = ?").bind(user.id),
-    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(user.id),
-  ]);
+  await deleteUserData(env, user.id);
   ctx.waitUntil(
     sendEmail(env, { to: user.email, ...accountNoticeEmail(user.name, "deleted", appUrl(env, request)) }).catch((err) =>
       console.error("notice email failed", err),
     ),
   );
   return json({ ok: true }, { headers: { "Set-Cookie": sessionCookie("", 0) } });
+}
+
+/** Deletes an account and everything in it (crawls, stops, ratings, sessions, tokens). */
+export async function deleteUserData(env: Env, userId: number): Promise<void> {
+  const mine = "SELECT id FROM crawls WHERE owner_id = ?";
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM ratings WHERE user_id = ? OR crawl_id IN (${mine})`).bind(userId, userId),
+    env.DB.prepare(`UPDATE reports SET crawl_id = NULL WHERE crawl_id IN (${mine})`).bind(userId),
+    env.DB.prepare("UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?").bind(userId),
+    env.DB.prepare(`DELETE FROM stops WHERE crawl_id IN (${mine})`).bind(userId),
+    env.DB.prepare("DELETE FROM crawls WHERE owner_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM login_challenges WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM password_resets WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM email_verifications WHERE user_id = ?").bind(userId),
+    env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId),
+  ]);
+}
+
+// ---------- two-step login ----------
+
+/** POST /api/me/2fa/setup { password }: a new secret to add to an authenticator app (not on until confirmed). */
+export async function startTwoFactor(request: Request, env: Env, body: Record<string, unknown>): Promise<Response> {
+  const user = await requireUser(request, env);
+  await confirmPassword(request, env, user.id, user.email, body.password);
+  const secret = newTotpSecret();
+  await env.DB.prepare("UPDATE users SET totp_pending = ? WHERE id = ?").bind(secret, user.id).run();
+  return json({ secret, otpauth: otpauthUrl(secret, user.email) });
+}
+
+/** POST /api/me/2fa/enable { code }: confirms the app works, switches it on and returns recovery codes (shown once). */
+export async function enableTwoFactor(request: Request, env: Env, body: Record<string, unknown>): Promise<Response> {
+  const user = await requireUser(request, env);
+  await rateLimit(request, env, "2fa", user.email);
+  const row = await env.DB.prepare("SELECT totp_pending FROM users WHERE id = ?")
+    .bind(user.id)
+    .first<{ totp_pending: string | null }>();
+  if (!row?.totp_pending) throw new HttpError(400, "Start again: set up two-step login first");
+  if (!(await verifyTotp(row.totp_pending, String(body.code ?? "")))) {
+    throw new HttpError(400, "That code isn't right. Check the time on your phone and try the newest code.");
+  }
+  const codes = newRecoveryCodes();
+  const hashes = await Promise.all(codes.map((c) => sha256(c)));
+  await env.DB.prepare(
+    `UPDATE users SET totp_secret = totp_pending, totp_pending = NULL, recovery_codes = ?,
+       totp_enabled_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+  )
+    .bind(JSON.stringify(hashes), user.id)
+    .run();
+  return json({ recoveryCodes: codes });
+}
+
+/** POST /api/me/2fa/disable { password, code } */
+export async function disableTwoFactor(request: Request, env: Env, body: Record<string, unknown>): Promise<Response> {
+  const user = await requireUser(request, env);
+  await confirmPassword(request, env, user.id, user.email, body.password);
+  const row = await env.DB.prepare("SELECT totp_secret FROM users WHERE id = ?")
+    .bind(user.id)
+    .first<{ totp_secret: string | null }>();
+  if (row?.totp_secret && !(await verifyTotp(row.totp_secret, String(body.code ?? "")))) {
+    throw new HttpError(400, "That code isn't right");
+  }
+  await env.DB.prepare(
+    "UPDATE users SET totp_secret = NULL, totp_pending = NULL, totp_enabled_at = NULL, recovery_codes = NULL WHERE id = ?",
+  )
+    .bind(user.id)
+    .run();
+  return json({ ok: true });
 }

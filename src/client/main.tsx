@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth";
 import { AuthPage } from "./pages/AuthPage";
 import { CrawlCreatePage } from "./pages/CrawlCreatePage";
@@ -11,6 +11,10 @@ import { TermsPage } from "./pages/legal/TermsPage";
 import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordResetPages";
 import { AccountPage } from "./pages/AccountPage";
 import { AdminVenuesPage } from "./pages/AdminVenuesPage";
+import { AdminCrawlsPage } from "./pages/admin/AdminCrawlsPage";
+import { AdminLogPage, AdminOverviewPage } from "./pages/admin/AdminOverviewPage";
+import { AdminPubsPage } from "./pages/admin/AdminPubsPage";
+import { AdminUserPage, AdminUsersPage } from "./pages/admin/AdminUsersPage";
 import { RegionPage } from "./pages/RegionPage";
 import { VenueMapPage } from "./pages/VenueMapPage";
 import { VenuePage } from "./pages/VenuePage";
@@ -40,7 +44,14 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/pubs/region/:region" element={<RegionPage />} />
           <Route path="/pubs/:area" element={<VenueSearchPage />} />
           <Route path="/v/:slug" element={<VenuePage />} />
-          <Route path="/admin/venues" element={<AdminVenuesPage />} />
+          <Route path="/admin" element={<AdminOverviewPage />} />
+          <Route path="/admin/pubs" element={<AdminPubsPage />} />
+          <Route path="/admin/imports" element={<AdminVenuesPage />} />
+          <Route path="/admin/venues" element={<Navigate to="/admin/imports" replace />} />
+          <Route path="/admin/users" element={<AdminUsersPage />} />
+          <Route path="/admin/users/:id" element={<AdminUserPage />} />
+          <Route path="/admin/crawls" element={<AdminCrawlsPage />} />
+          <Route path="/admin/log" element={<AdminLogPage />} />
           <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/terms" element={<TermsPage />} />

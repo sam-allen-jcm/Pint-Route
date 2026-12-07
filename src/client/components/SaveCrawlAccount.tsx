@@ -33,7 +33,12 @@ export function SaveCrawlAccount({ crawlName, onSignedIn, onBack }: Props) {
     setError(null);
     try {
       if (isRegister) await register(name.trim(), email.trim(), password, username.trim().replace(/^@/, ""));
-      else await login(email.trim(), password);
+      else if (await login(email.trim(), password)) {
+        // Two-step login needs the full login page; the crawl stays saved on this device meanwhile.
+        setError("Your account uses two-step login. Log in from the Log in page, then come back to this crawl.");
+        setBusy(false);
+        return;
+      }
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -142,7 +147,12 @@ export function SaveCrawlAccount({ crawlName, onSignedIn, onBack }: Props) {
 
       <button
         className="btn btn-primary btn-block"
-        disabled={busy || !email.trim() || !password || (isRegister && (!name.trim() || !agreed || password.length < 8 || !usernameOk(username)))}
+        disabled={
+          busy ||
+          !email.trim() ||
+          !password ||
+          (isRegister && (!name.trim() || !agreed || password.length < 8 || !usernameOk(username)))
+        }
       >
         {busy ? "Pulling a pint…" : isRegister ? "Create account and save crawl" : "Log in and save crawl"}
       </button>

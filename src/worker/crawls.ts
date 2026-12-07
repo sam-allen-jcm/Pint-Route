@@ -10,6 +10,7 @@ import {
   type CrawlSummary,
   type CreatedCrawl,
   type Stop,
+  type User,
 } from "../shared/types";
 import type { Env } from "./env";
 import { countryName, countryPlaceId, getArea, getMeetingPoint, getPlace, isPlaceId } from "./google";
@@ -543,7 +544,12 @@ export async function removeStop(request: Request, env: Env, slug: string, stopI
  * PUT /api/crawls/:slug/public { isPublic }. Only the owner (logged in, email
  * confirmed) can publish; the owner or an admin can unpublish.
  */
-export async function setPublic(request: Request, env: Env, slug: string, body: { isPublic?: unknown }) {
+export async function setPublic(
+  request: Request,
+  env: Env,
+  slug: string,
+  body: { isPublic?: unknown },
+): Promise<{ byAdmin: User | null; name: string }> {
   if (typeof body.isPublic !== "boolean") throw new HttpError(400, "isPublic must be true or false");
   const crawl = await loadCrawl(env, slug);
   const user = await getUser(request, env);
@@ -568,6 +574,7 @@ export async function setPublic(request: Request, env: Env, slug: string, body: 
   )
     .bind(body.isPublic ? 1 : 0, body.isPublic ? 1 : 0, crawl.id)
     .run();
+  return { byAdmin: owner ? null : user, name: crawl.name };
 }
 
 /**

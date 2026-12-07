@@ -148,9 +148,9 @@ export function ResetPasswordPage() {
     setBusy(true);
     setError(null);
     try {
-      await resetPassword(token!, password);
+      const loggedIn = await resetPassword(token!, password);
       pendingToken = null;
-      navigate("/", { replace: true });
+      navigate(loggedIn ? "/" : "/login?reset=1", { replace: true });
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);

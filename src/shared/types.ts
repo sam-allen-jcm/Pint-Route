@@ -92,6 +92,10 @@ export interface User {
   username: string;
   /** False until the emailed verification link is used; shared links stay off until then. */
   emailVerified: boolean;
+  /** "admin" for the Pint Route team (in the database), otherwise null. */
+  role: string | null;
+  /** Two-step login (authenticator app) is switched on. */
+  twoFactor: boolean;
 }
 
 /** Star ratings on a public crawl. */
@@ -346,3 +350,101 @@ export interface GoogleCandidate {
 }
 
 export const MAX_STOPS = 25;
+
+// ---------- Admin dashboard ----------
+
+export interface AuditEntry {
+  id: number;
+  adminName: string;
+  action: string;
+  targetType: string | null;
+  targetId: string | null;
+  detail: string | null;
+  createdAt: string;
+}
+
+export interface AdminOverview {
+  users: { total: number; today: number; week: number; unverified: number; suspended: number; admins: number };
+  crawls: { total: number; week: number; public: number; ratings: number };
+  venues: { listed: number; notListed: number; hidden: number; edited: number };
+  areas: { imported: number; checked: number; finds: number };
+  reports: { open: number };
+  recentUsers: { id: number; username: string; createdAt: string; emailVerified: boolean }[];
+  recentCrawls: { slug: string; name: string; owner: string | null; createdAt: string; isPublic: boolean }[];
+  recentAdmin: AuditEntry[];
+  /** Things needing attention, most important first. */
+  alerts: { level: "warn" | "info"; text: string; link: string }[];
+}
+
+export interface AdminVenueRow {
+  slug: string;
+  name: string;
+  kind: VenueKind;
+  town: string | null;
+  locality: string | null;
+  postcode: string | null;
+  localAuthority: string | null;
+  status: string;
+  /** Shown to the public. */
+  listed: boolean;
+  verified: number | null;
+  adminLocked: boolean;
+  googleLinked: boolean;
+  source: string;
+}
+
+export interface AdminUserRow {
+  id: number;
+  email: string;
+  name: string;
+  username: string | null;
+  createdAt: string;
+  emailVerified: boolean;
+  role: string | null;
+  suspended: boolean;
+  twoFactor: boolean;
+  crawlCount: number;
+}
+
+export interface AdminUserDetail extends AdminUserRow {
+  termsVersion: string | null;
+  crawls: { slug: string; name: string; isPublic: boolean; stopCount: number; createdAt: string }[];
+  ratingsGiven: number;
+}
+
+export interface AdminCrawlRow {
+  slug: string;
+  name: string;
+  owner: string | null;
+  ownerId: number | null;
+  isPublic: boolean;
+  stopCount: number;
+  ratingCount: number;
+  sharedViews: number;
+  openReports: number;
+  createdAt: string;
+}
+
+export interface AdminReport {
+  id: number;
+  crawlSlug: string;
+  crawlName: string;
+  /** False if the crawl has since been deleted. */
+  crawlExists: boolean;
+  isPublic: boolean;
+  reason: string;
+  details: string | null;
+  reporter: string | null;
+  status: string;
+  outcome: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+export const REPORT_REASONS: Record<string, string> = {
+  spam: "Spam or advertising",
+  offensive: "Offensive or abusive",
+  personal_info: "Someone's personal information",
+  wrong_info: "Wrong or misleading",
+  other: "Something else",
+};

@@ -96,7 +96,7 @@ that `wrangler d1 migrations apply` and `wrangler deploy` both pick up automatic
 | Name | Kind | Where to set it | Notes |
 | --- | --- | --- | --- |
 | `GOOGLE_PLACES_API_KEY` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* (or `npx wrangler secret put GOOGLE_PLACES_API_KEY`) | Server-side key. Never exposed to the browser. |
-| `ADMIN_EMAILS` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* | Comma-separated emails allowed to open the private `/stats` dashboard (must be registered accounts). |
+| `ADMIN_EMAILS` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* | Comma-separated emails treated as admins (must be registered accounts). Optional now that admins are `users.role = 'admin'`; kept as a fallback. |
 | `GOOGLE_CLOUD_SA_KEY` | Runtime secret (optional) | Worker → Settings → **Variables and Secrets** → Add → type *Secret* | Whole JSON key of a Google Cloud service account with only **Monitoring Viewer**, for the Google usage card on `/stats`. See "Google usage and daily limits". |
 | `RESEND_API_KEY` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* | Resend API key for password-reset emails. |
 | `VITE_GOOGLE_MAPS_KEY` | **Build variable** | Worker → Settings → **Build** → **Variables and secrets** | Inlined into the JS bundle at build time, so it must be a *build* variable. It's public, so restrict it by HTTP referrer. |
@@ -222,7 +222,25 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
   reported via `POST /api/events` (allow-listed names only). No user, IP or crawl identifiers
   are stored.
 - **`/stats`**: a private dashboard (tiles, new-crawl funnel, daily charts, top countries and
-  towns) for accounts listed in the `ADMIN_EMAILS` secret.
+  towns), one tab of the admin dashboard.
+
+### Admin dashboard (`/admin`)
+
+For admin accounts (`users.role = 'admin'`, or an email in the `ADMIN_EMAILS` secret as a fallback).
+Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/AdminLayout.tsx`.
+
+- **Overview**: counts (users, crawls, public crawls, reports, pubs listed/edited, areas), alerts
+  (open reports, Google finds, areas not yet Google-checked), newest users and crawls, recent admin actions.
+- **Pubs** (`/admin/pubs`): every venue with search and filters (status, type, council area), bulk
+  approve/hide, inline editing (same panel as the pub page) and **add a pub by hand**.
+- **Imports** (`/admin/imports`, was `/admin/venues`): FSA import and Google check per council area.
+- **Users** (`/admin/users`): search, then rename username, confirm email, log out everywhere, suspend,
+  make/remove admin, delete. Suspending logs them out, blocks login and unpublishes their crawls.
+- **Crawls & reports** (`/admin/crawls`): reports from the Report form (dismiss / unpublish / delete),
+  and every crawl (unpublish / delete).
+- **Activity log** (`/admin/log`): every admin action (`admin_audit`), kept 2 years.
+- **Two-step login** (TOTP) for any account in My account; admins are prompted to turn it on.
+  Make the first admin in D1: `UPDATE users SET role = 'admin' WHERE email = '…'`.
 
 ### Legal and compliance
 
@@ -297,12 +315,12 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
   average includes it. "Top rated" sorts by
   `(sum + 6) / (count + 2)`, which pulls an average towards 3 stars until a crawl has a few
   ratings.
-- **Moderation**: public crawls have a Report link (emails legal@pintroute.com). Accounts in
-  `ADMIN_EMAILS` see an "Unpublish (admin)" button on public crawls.
+- **Moderation**: crawls have a Report link that opens a short form; reports land in
+  `/admin/crawls`. Admins see an "Unpublish (admin)" button on public crawls.
 
 ### Pub directory (UK)
 
-- **How it's built** (per council area, from the admin page **`/admin/venues`**):
+- **How it's built** (per council area, from the admin page **`/admin/imports`**):
   1. **Import** loads the area's licensed premises from the **Food Standards Agency** food hygiene
      rating API (business type "Pub/bar/nightclub", Open Government Licence v3.0). Re-importing
      refreshes it; FSA records that have left the register are marked closed.
@@ -390,7 +408,9 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 | `GET /api/places/cities?q=&country=GB&session=` | – | Town/city suggestions within a country |
 | `GET /api/places/anywhere?q=&country=&bias=&session=` | – | Any-place suggestions (for meeting points) |
 | `POST /api/auth/register` | – | `{ name, email, password }` → creates account, sets session cookie |
-| `POST /api/auth/login` | – | `{ email, password }` → sets session cookie |
+| `POST /api/auth/login` | – | `{ email, password }` → sets session cookie, or `{ twoFactor, challenge }` if two-step login is on |
+| `POST /api/auth/login/2fa` | – | `{ challenge, code }` (app code or recovery code) → sets session cookie |
+| `POST /api/me/2fa/setup` / `enable` / `disable` | session | `{ password }` → secret + otpauth link / `{ code }` → recovery codes / `{ password, code }` |
 | `POST /api/auth/logout` | session | Ends the session |
 | `GET /api/auth/me` | – | `{ user }` (or `null`) |
 | `POST /api/auth/forgot` | – | `{ email }` → emails a reset link if the account exists (always `{ ok: true }`) |
@@ -428,6 +448,16 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 | `GET /api/crawls/:slug/route?stops=1,2,3&meet=0` | – | Walking route through the given stop ids in that order (defaults to the saved order): per-leg time, distance and polyline. Starts at the meeting point unless `meet=0` |
 | `POST /api/crawls/:slug/stops` | edit | Add a stop `{ placeId }` |
 | `POST /api/events` | – | `{ event }` anonymous count for browser-only actions (allow-listed) |
+| `POST /api/crawls/:slug/report` | – | `{ reason, details? }` files a report (rate-limited; reporter recorded if logged in) |
+| `GET /api/admin/overview` | admin | Dashboard counts, alerts, recent activity (also deletes old reports/audit rows) |
+| `GET /api/admin/audit?page=` | admin | Admin activity log |
+| `GET /api/admin/pubs?q=&status=&kind=&authority=&page=` / `POST` | admin | List venues / add one by hand `{ name, kind, address, town, locality, postcode }` |
+| `POST /api/admin/pubs/bulk` | admin | `{ slugs, action: approve\|hide\|show }` |
+| `GET /api/admin/users?q=&filter=&page=` | admin | List accounts |
+| `GET /api/admin/users/:id` / `POST` / `DELETE` | admin | Detail / `{ action: verify_email\|suspend\|unsuspend\|make_admin\|remove_admin\|rename\|logout_everywhere, username? }` / delete |
+| `GET /api/admin/crawls?q=&filter=all\|public\|reported&page=` | admin | List crawls |
+| `POST /api/admin/crawls/:slug` | admin | `{ action: unpublish\|delete }` |
+| `GET /api/admin/reports?status=open\|resolved` / `POST /api/admin/reports/:id` | admin | List / resolve `{ outcome: dismissed\|unpublished\|deleted }` |
 | `GET /api/admin/stats?days=7\|30\|90` | admin | Usage dashboard data |
 | `GET /api/admin/google-quotas` | admin | Today's Google Maps requests and per-day limits from Cloud Monitoring |
 | `PUT /api/crawls/:slug/stops/order` | edit | Reorder `{ stopIds: [...] }` |

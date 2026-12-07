@@ -10,7 +10,7 @@ function safeNext(next: string | null): string {
 }
 
 export function AuthPage({ mode }: { mode: "login" | "register" }) {
-  const { user, login, register } = useAuth();
+  const { user, login, loginWithCode, register } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
@@ -23,6 +23,9 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const justReset = params.get("reset") === "1";
 
   if (user) return <Navigate to={next} replace />;
 
@@ -35,12 +38,80 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
     setError(null);
     try {
       if (isRegister) await register(name.trim(), email.trim(), password, username.trim().replace(/^@/, ""));
-      else await login(email.trim(), password);
+      else if (challenge) await loginWithCode(challenge, code.trim());
+      else {
+        const c = await login(email.trim(), password);
+        if (c) {
+          // Two-step login: ask for the authenticator code next.
+          setChallenge(c);
+          setBusy(false);
+          return;
+        }
+      }
       navigate(next, { replace: true });
     } catch (err) {
       setError((err as Error).message);
+      // An expired code step starts again from the password.
+      if (challenge && (err as { status?: number }).status === 401 && /too long/.test((err as Error).message)) {
+        setChallenge(null);
+        setCode("");
+      }
       setBusy(false);
     }
+  }
+
+  if (challenge) {
+    return (
+      <main className="page narrow">
+        <header className="auth-header">
+          <Link to="/" className="auth-brand">
+            🍺 Pint Route
+          </Link>
+        </header>
+        <section className="card">
+          <h1 className="auth-title">Two-step login</h1>
+          <p className="muted small auth-lead">
+            Enter the 6-digit code from your authenticator app. Lost your phone? Use one of your recovery codes.
+          </p>
+          <form onSubmit={submit} className="stack" noValidate>
+            <label className="field">
+              <span>Code</span>
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                inputMode="text"
+                autoComplete="one-time-code"
+                autoCapitalize="none"
+                spellCheck={false}
+                maxLength={12}
+                autoFocus
+                required
+              />
+            </label>
+            {error && (
+              <p className="error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="btn btn-primary btn-block" disabled={busy || code.trim().length < 6}>
+              {busy ? "Checking…" : "Log in"}
+            </button>
+            <button
+              type="button"
+              className="text-btn"
+              onClick={() => {
+                setChallenge(null);
+                setCode("");
+                setError(null);
+              }}
+            >
+              Start again
+            </button>
+          </form>
+        </section>
+        <SiteFooter />
+      </main>
+    );
   }
 
   return (
@@ -53,6 +124,9 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 
       <section className="card">
         <h1 className="auth-title">{isRegister ? "Create your account" : "Welcome back"}</h1>
+        {justReset && !isRegister && (
+          <p className="notice small">Password changed. Log in with your new password and your two-step code.</p>
+        )}
         <p className="muted small auth-lead">
           {isRegister
             ? "Save your crawls and pick them up on any device."

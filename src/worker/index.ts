@@ -3,6 +3,7 @@ import {
   forgotPassword,
   getUser,
   login,
+  loginTwoFactor,
   logout,
   register,
   requireUser,
@@ -27,7 +28,33 @@ import {
   rateCrawl,
   setPublic,
 } from "./crawls";
-import { changeEmail, changePassword, deleteAccount, exportData, updateProfile } from "./account";
+import {
+  changeEmail,
+  changePassword,
+  deleteAccount,
+  disableTwoFactor,
+  enableTwoFactor,
+  exportData,
+  startTwoFactor,
+  updateProfile,
+} from "./account";
+import {
+  adminAddVenue,
+  adminCrawlAction,
+  adminCrawls,
+  adminDeleteUser,
+  adminReports,
+  adminUser,
+  adminUserAction,
+  adminUsers,
+  adminVenues,
+  audit,
+  bulkVenues,
+  createReport,
+  listAudit,
+  overview,
+  resolveReport,
+} from "./admin";
 import type { Env } from "./env";
 import { getPhotoUri, getPlace, isPlaceId, searchPlaces, suggestCities, suggestPlaces, walkingRoute } from "./google";
 import { HttpError, json, readJson } from "./http";
@@ -152,6 +179,11 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
       throw err;
     }
   }
+  if (path === "/api/auth/login/2fa" && method === "POST") {
+    const res = await loginTwoFactor(request, env, await readJson(request));
+    track("login");
+    return res;
+  }
   if (path === "/api/auth/logout" && method === "POST") return logout(request, env);
   if (path === "/api/auth/me" && method === "GET") {
     const user = await getUser(request, env);
@@ -206,6 +238,17 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     track("account_deleted");
     return res;
   }
+  if (path === "/api/me/2fa/setup" && method === "POST") return startTwoFactor(request, env, await readJson(request));
+  if (path === "/api/me/2fa/enable" && method === "POST") {
+    const res = await enableTwoFactor(request, env, await readJson(request));
+    track("two_factor_enabled");
+    return res;
+  }
+  if (path === "/api/me/2fa/disable" && method === "POST") {
+    const res = await disableTwoFactor(request, env, await readJson(request));
+    track("two_factor_disabled");
+    return res;
+  }
   // ---- Venue directory ----
   if (path === "/api/venues" && method === "GET") {
     track(url.searchParams.has("near") ? "venue_search_near_me" : "venue_search");
@@ -233,8 +276,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json(await getVenue(env, m[1], isAdmin(viewer, env)), { headers: { "Cache-Control": "no-store" } });
   }
   if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})$/)) && method === "PATCH") {
-    await requireAdmin(request, env);
-    await adminUpdateVenue(env, m[1], await readJson(request));
+    const admin = await requireAdmin(request, env);
+    const body = await readJson(request);
+    await adminUpdateVenue(env, m[1], body);
+    await audit(env, admin, "venue.edit", "venue", m[1], body);
     return json(await getVenue(env, m[1], true));
   }
   // ---- Admin: Google decides what's a pub ----
@@ -252,9 +297,17 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json(await discoverCell(env, Number(body.authorityId), cell));
   }
   if (path === "/api/admin/venues/discover/finish" && method === "POST") {
-    await requireAdmin(request, env);
+    const admin = await requireAdmin(request, env);
     const body = await readJson(request);
     const result = await finishDiscovery(env, Number(body.authorityId), String(body.startedAt ?? ""));
+    await audit(
+      env,
+      admin,
+      "area.google_check",
+      "area",
+      Number(body.authorityId),
+      result as unknown as Record<string, unknown>,
+    );
     track("venues_discovered");
     return json(result);
   }
@@ -263,10 +316,18 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json({ candidates: await listCandidates(env, Number(url.searchParams.get("authorityId"))) });
   }
   if ((m = path.match(/^\/api\/admin\/venues\/candidates\/([A-Za-z0-9_-]{10,400})$/))) {
-    await requireAdmin(request, env);
-    if (method === "POST") return json(await addCandidate(env, m[1], await readJson(request)), { status: 201 });
+    const admin = await requireAdmin(request, env);
+    if (method === "POST") {
+      const body = await readJson(request);
+      const added = await addCandidate(env, m[1], body);
+      await audit(env, admin, "venue.add_google_find", "venue", (added as { slug?: string }).slug ?? m[1], {
+        name: body.name,
+      });
+      return json(added, { status: 201 });
+    }
     if (method === "DELETE") {
       await dismissCandidate(env, m[1]);
+      await audit(env, admin, "venue.dismiss_google_find", "place", m[1]);
       return json({ ok: true });
     }
   }
@@ -275,9 +336,17 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json({ authorities: await listAuthorities(env) });
   }
   if (path === "/api/admin/venues/import" && method === "POST") {
-    await requireAdmin(request, env);
+    const admin = await requireAdmin(request, env);
     const body = await readJson(request);
     const result = await importAuthority(env, Number(body.authorityId));
+    await audit(
+      env,
+      admin,
+      "area.import",
+      "area",
+      Number(body.authorityId),
+      result as unknown as Record<string, unknown>,
+    );
     track("venues_imported");
     return json(result);
   }
@@ -287,6 +356,22 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   if (path === "/api/me/claim" && method === "POST") {
     const user = await requireUser(request, env);
     return json({ claimed: await claimCrawls(env, user.id, await readJson(request)) });
+  }
+
+  // ---- Admin dashboard ----
+  if (
+    path.startsWith("/api/admin/") &&
+    !path.startsWith("/api/admin/venues/") &&
+    path !== "/api/admin/stats" &&
+    path !== "/api/admin/google-quotas"
+  ) {
+    const res = await adminRoute(request, env, url, path, method);
+    if (res) return res;
+  }
+  if ((m = path.match(new RegExp(`^/api/crawls/${SLUG}/report$`))) && method === "POST") {
+    await createReport(request, env, m[1], await readJson(request));
+    track("crawl_reported");
+    return json({ ok: true }, { status: 201 });
   }
 
   // ---- Usage stats ----
@@ -353,7 +438,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   }
   if ((m = path.match(new RegExp(`^/api/crawls/${SLUG}/public$`))) && method === "PUT") {
     const body = await readJson(request);
-    await setPublic(request, env, m[1], body);
+    const { byAdmin, name } = await setPublic(request, env, m[1], body);
+    if (byAdmin) await audit(env, byAdmin, "crawl.unpublish", "crawl", m[1], { name });
     track(body.isPublic ? "crawl_published" : "crawl_unpublished");
     return json(await getCrawl(request, env, m[1]));
   }
@@ -436,3 +522,45 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
+
+/** The /api/admin/* dashboard endpoints (everything except the venue import tools and stats). */
+async function adminRoute(
+  request: Request,
+  env: Env,
+  url: URL,
+  path: string,
+  method: string,
+): Promise<Response | null> {
+  const admin = await requireAdmin(request, env);
+  const params = url.searchParams;
+  let m: RegExpMatchArray | null;
+  if (path === "/api/admin/overview" && method === "GET")
+    return json(await overview(env), { headers: { "Cache-Control": "no-store" } });
+  if (path === "/api/admin/audit" && method === "GET") return json(await listAudit(env, params));
+  if (path === "/api/admin/pubs" && method === "GET") return json(await adminVenues(env, params));
+  if (path === "/api/admin/pubs" && method === "POST")
+    return json(await adminAddVenue(env, admin, await readJson(request)), { status: 201 });
+  if (path === "/api/admin/pubs/bulk" && method === "POST")
+    return json(await bulkVenues(env, admin, await readJson(request)));
+  if (path === "/api/admin/users" && method === "GET") return json(await adminUsers(env, params));
+  if ((m = path.match(/^\/api\/admin\/users\/(\d{1,12})$/))) {
+    const id = Number(m[1]);
+    if (method === "GET") return json(await adminUser(env, id));
+    if (method === "POST") return json(await adminUserAction(env, admin, id, await readJson(request)));
+    if (method === "DELETE") {
+      await adminDeleteUser(env, admin, id);
+      return json({ ok: true });
+    }
+  }
+  if (path === "/api/admin/crawls" && method === "GET") return json(await adminCrawls(env, params));
+  if ((m = path.match(new RegExp(`^/api/admin/crawls/${SLUG}$`))) && method === "POST") {
+    await adminCrawlAction(env, admin, m[1], (await readJson(request)).action);
+    return json({ ok: true });
+  }
+  if (path === "/api/admin/reports" && method === "GET") return json({ reports: await adminReports(env, params) });
+  if ((m = path.match(/^\/api\/admin\/reports\/(\d{1,12})$/)) && method === "POST") {
+    await resolveReport(env, admin, Number(m[1]), (await readJson(request)).outcome);
+    return json({ ok: true });
+  }
+  return null;
+}

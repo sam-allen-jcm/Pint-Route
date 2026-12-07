@@ -204,9 +204,77 @@ export async function listCandidates(
 }
 
 /**
- * Admin: adds a Google find as a venue. The admin types its name and postcode (our own data);
- * its map position comes from our other venues at that postcode, never from Google.
+ * Admin: adds a venue by hand. Name, postcode and the rest are typed by the admin (our own data);
+ * its map position, town and region come from our other venues at that postcode (or district),
+ * never from Google, unless the admin types the town.
  */
+export async function createAdminVenue(
+  env: Env,
+  body: { name?: unknown; postcode?: unknown; kind?: unknown; address?: unknown; town?: unknown; locality?: unknown },
+  google: { placeId: string | null; authorityId: number | null } = { placeId: null, authorityId: null },
+): Promise<{ slug: string; region: string | null }> {
+  const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "");
+  const name = str(body.name, 100);
+  if (!name) throw new HttpError(400, "Enter the venue's name");
+  const { postcode, outcode } = normalisePostcode(str(body.postcode, 10));
+  if (!outcode) throw new HttpError(400, "Enter the venue's postcode");
+  const kind =
+    typeof body.kind === "string" && ["pub", "bar", "taproom", "nightclub"].includes(body.kind) ? body.kind : "pub";
+
+  const near = await env.DB.prepare(
+    `SELECT AVG(lat) AS lat, AVG(lng) AS lng,
+            (SELECT town FROM venues WHERE outcode = ?1 AND town IS NOT NULL GROUP BY town ORDER BY COUNT(*) DESC LIMIT 1) AS town,
+            (SELECT region FROM venues WHERE outcode = ?1 AND region IS NOT NULL LIMIT 1) AS region,
+            (SELECT local_authority FROM venues WHERE outcode = ?1 AND local_authority IS NOT NULL LIMIT 1) AS authority,
+            (SELECT fsa_authority_id FROM venues WHERE outcode = ?1 AND fsa_authority_id IS NOT NULL LIMIT 1) AS authority_id
+     FROM venues WHERE postcode = ?2 OR (outcode = ?1 AND NOT EXISTS (SELECT 1 FROM venues WHERE postcode = ?2))`,
+  )
+    .bind(outcode, postcode)
+    .first<{
+      lat: number | null;
+      lng: number | null;
+      town: string | null;
+      region: string | null;
+      authority: string | null;
+      authority_id: number | null;
+    }>();
+  const town = str(body.town, 60) || near?.town || null;
+
+  let slug = slugify(`${name} ${town ?? ""}`) || `venue-${Date.now()}`;
+  if (await env.DB.prepare("SELECT 1 FROM venues WHERE slug = ?").bind(slug).first())
+    slug = `${slug}-${Date.now() % 100000}`;
+  const now = new Date().toISOString();
+  await env.DB.prepare(
+    `INSERT INTO venues (slug, name, kind, address, town, town_slug, locality, region, postcode, outcode, local_authority,
+                         lat, lng, fsa_authority_id, google_place_id, google_checked_at, verified, verified_at,
+                         admin_locked, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, 'admin')`,
+  )
+    .bind(
+      slug,
+      name,
+      kind,
+      str(body.address, 200),
+      town,
+      town ? slugify(town) : null,
+      str(body.locality, 60) || null,
+      near?.region ?? null,
+      postcode,
+      outcode,
+      near?.authority ?? null,
+      near?.lat ?? null,
+      near?.lng ?? null,
+      google.authorityId ?? near?.authority_id ?? null,
+      google.placeId,
+      google.placeId ? now : null,
+      now,
+    )
+    .run();
+  await forgetPlaceLists(near?.region ?? null);
+  return { slug, region: near?.region ?? null };
+}
+
+/** Admin: adds a Google find as a venue (the admin types its name and postcode). */
 export async function addCandidate(
   env: Env,
   placeId: string,
@@ -216,58 +284,8 @@ export async function addCandidate(
     .bind(placeId)
     .first<{ place_id: string; authority_id: number; kind: string }>();
   if (!c) throw new HttpError(404, "That Google find has gone. Run the search again.");
-  const name = typeof body.name === "string" ? body.name.trim().replace(/\s+/g, " ") : "";
-  if (!name || name.length > 100) throw new HttpError(400, "Enter the venue's name");
-  const { postcode, outcode } = normalisePostcode(typeof body.postcode === "string" ? body.postcode : "");
-  if (!outcode) throw new HttpError(400, "Enter the venue's postcode");
-
-  // Position and town from our own venues at the same postcode (or in the same district).
-  const near = await env.DB.prepare(
-    `SELECT AVG(lat) AS lat, AVG(lng) AS lng,
-            (SELECT town FROM venues WHERE outcode = ?1 AND town IS NOT NULL GROUP BY town ORDER BY COUNT(*) DESC LIMIT 1) AS town,
-            (SELECT town_slug FROM venues WHERE outcode = ?1 AND town IS NOT NULL GROUP BY town ORDER BY COUNT(*) DESC LIMIT 1) AS town_slug,
-            (SELECT region FROM venues WHERE outcode = ?1 AND region IS NOT NULL LIMIT 1) AS region,
-            (SELECT local_authority FROM venues WHERE outcode = ?1 AND local_authority IS NOT NULL LIMIT 1) AS authority
-     FROM venues WHERE postcode = ?2 OR (outcode = ?1 AND NOT EXISTS (SELECT 1 FROM venues WHERE postcode = ?2))`,
-  )
-    .bind(outcode, postcode)
-    .first<{
-      lat: number | null;
-      lng: number | null;
-      town: string | null;
-      town_slug: string | null;
-      region: string | null;
-      authority: string | null;
-    }>();
-
-  let slug = slugify(`${name} ${near?.town ?? ""}`) || `venue-${Date.now()}`;
-  if (await env.DB.prepare("SELECT 1 FROM venues WHERE slug = ?").bind(slug).first())
-    slug = `${slug}-${Date.now() % 100000}`;
-  await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO venues (slug, name, kind, address, town, town_slug, region, postcode, outcode, local_authority, lat, lng,
-                           fsa_authority_id, google_place_id, google_checked_at, verified, verified_at, admin_locked, source)
-       VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, 'admin')`,
-    ).bind(
-      slug,
-      name,
-      c.kind,
-      near?.town ?? null,
-      near?.town_slug ?? null,
-      near?.region ?? null,
-      postcode,
-      outcode,
-      near?.authority ?? null,
-      near?.lat ?? null,
-      near?.lng ?? null,
-      c.authority_id,
-      placeId,
-      new Date().toISOString(),
-      new Date().toISOString(),
-    ),
-    env.DB.prepare("DELETE FROM google_candidates WHERE place_id = ?").bind(placeId),
-  ]);
-  await forgetPlaceLists(near?.region ?? null);
+  const { slug } = await createAdminVenue(env, { ...body, kind: c.kind }, { placeId, authorityId: c.authority_id });
+  await env.DB.prepare("DELETE FROM google_candidates WHERE place_id = ?").bind(placeId).run();
   return { slug };
 }
 

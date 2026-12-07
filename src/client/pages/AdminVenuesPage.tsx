@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { DiscoveryBox, FsaAuthority, GoogleCandidate } from "../../shared/types";
 import { api } from "../api";
 import { useAuth } from "../auth";
-import { TopNav } from "../components/TopNav";
+import { AdminLayout } from "../components/AdminLayout";
 import { KIND_LABELS } from "../venues";
 
 /** Google searches allowed per area in one check (each is a paid Nearby Search). */
@@ -20,7 +20,7 @@ const date = (iso: string) => new Date(iso).toLocaleDateString("en-GB");
  *    matching FSA records and hide the rest. Google finds with no FSA record are listed to add by hand.
  */
 export function AdminVenuesPage() {
-  const { user, isAdmin } = useAuth();
+  const { isAdmin } = useAuth();
   const [authorities, setAuthorities] = useState<FsaAuthority[] | null>(null);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState<number | null>(null);
@@ -132,23 +132,9 @@ export function AdminVenuesPage() {
     setRunningAll(false);
   }
 
-  if (user === undefined) return <main className="page center muted">Loading…</main>;
-  if (!isAdmin) {
-    return (
-      <main className="page narrow center">
-        <div className="empty">
-          <h1>Not available</h1>
-          <p className="muted">This page is only for the Pint Route team.</p>
-        </div>
-      </main>
-    );
-  }
-
   return (
-    <main className="page narrow">
-      <TopNav brand />
-      <header className="community-header">
-        <h1>Pub database</h1>
+    <AdminLayout title="Imports">
+      <header className="admin-intro">
         <p className="muted small">
           For each council area: <strong>Import</strong> loads its licensed premises from the Food Standards Agency,
           then <strong>Google check</strong> searches Google for every pub, bar, taproom and nightclub there. Only
@@ -236,7 +222,7 @@ export function AdminVenuesPage() {
           ))}
         </ul>
       )}
-    </main>
+    </AdminLayout>
   );
 }
 

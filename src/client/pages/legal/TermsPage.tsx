@@ -75,6 +75,11 @@ export function TermsPage() {
         from <strong>My account</strong>.
       </p>
       <p>
+        You can also turn on <strong>two-step login</strong>. If you do, keep your recovery codes safe: if you lose both
+        your phone and your codes, we may need to check it's really you before we can turn it off, and we may not be
+        able to.
+      </p>
+      <p>
         Your <strong>username</strong> is public: it's shown on any crawl you make public. If you don't choose one, we
         pick one for you, and you can change it in My account. Don't choose a username that is offensive, misleading,
         impersonates someone else (including {service} or a pub), or infringes anyone's rights. We may change or remove
@@ -146,6 +151,7 @@ export function TermsPage() {
         <li>use automated tools to access the service, except a normal web browser</li>
         <li>reverse engineer the service, except where the law allows</li>
         <li>impersonate anyone, or use the service to harass anyone</li>
+        <li>make reports you know are false, or use the Report button to harass someone</li>
       </ul>
 
       <h2>7. Google Maps</h2>
