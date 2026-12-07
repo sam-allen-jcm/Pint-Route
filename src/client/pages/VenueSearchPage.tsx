@@ -102,12 +102,12 @@ function FindPub() {
         <p className="muted small">Choose your town to see every pub, bar and taproom in it.</p>
       </header>
 
-      <button className="btn btn-primary btn-block" onClick={useMyLocation} disabled={locating}>
-        {locating ? "Finding you…" : "📍 Use my location"}
+      <BrowsePlaces />
+
+      <button className="btn btn-ghost btn-block near-me-btn" onClick={useMyLocation} disabled={locating}>
+        {locating ? "Finding you…" : "📍 Or use my location"}
       </button>
       {error && <p className="error small">{error}</p>}
-
-      <BrowsePlaces />
 
       <section className="stack name-search">
         <h2 className="section-title">Or search by pub name</h2>
