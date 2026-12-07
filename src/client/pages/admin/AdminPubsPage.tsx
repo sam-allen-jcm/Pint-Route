@@ -5,7 +5,7 @@ import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { AdminLayout, MoreButton } from "../../components/AdminLayout";
 import { VenueAdminPanel } from "../../components/VenueAdminPanel";
-import { KIND_LABELS } from "../../venues";
+import { KIND_LABELS, kindsLabel } from "../../venues";
 
 const STATUSES = [
   { value: "all", label: "All" },
@@ -120,14 +120,18 @@ export function AdminPubsPage() {
   }
 
   function saved(v: VenueDetails) {
+    // A new name or town changes its address (slug), so match on the one it had.
+    const before = editing?.slug ?? v.slug;
     setEditing({ slug: v.slug, venue: v });
     setRows((list) =>
       list.map((r) =>
-        r.slug === v.slug
+        r.slug === before
           ? {
               ...r,
+              slug: v.slug,
               name: v.name,
               kind: v.kind,
+              extraKinds: v.extraKinds,
               town: v.town,
               locality: v.locality,
               postcode: v.postcode,
@@ -306,7 +310,7 @@ function PubRow({
           {v.source === "admin" && <span className="small muted"> (added)</span>}
           {v.locality && <div className="small muted">{v.locality}</div>}
         </td>
-        <td>{KIND_LABELS[v.kind]}</td>
+        <td>{kindsLabel(v.kind, v.extraKinds)}</td>
         <td>{v.town ?? "–"}</td>
         <td>{v.postcode ?? "–"}</td>
         <td>

@@ -347,6 +347,12 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 - **Town pub lists** (`/pubs/:town`): sort by distance from the town centre (median of its pubs, the
   default), nearest to me (worked out on the phone), most popular (how many crawls each pub is on,
   `crawlCount`) or A–Z (ignoring "The"); filter by type. `?sort=` keeps the choice in the URL.
+- **More than one type:** `kind` is the main type (icon), `extra_kinds` the others, so a pub that's also a
+  bar shows under both filters ("Pub & Bar"). The Google check fills it from *specific* Google types
+  (`googleExtraKinds` in `venueParse.ts`; a plain "bar" tag is ignored because Google puts it on nearly
+  every pub); admins can tick them in the editor.
+- **Renaming:** changing a venue's name or town gives it a new address (`/v/new-name-town`); the old
+  one redirects (`venue_slug_redirects`), so shared links keep working.
 - **Admin edits:** admins see a panel on each pub page to edit its name, type, address, town,
   village and postcode, approve it or hide it. Edits set `admin_locked`, so re-imports keep them.
   Admins also get a "Not listed" filter.

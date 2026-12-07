@@ -2736,3 +2736,15 @@ a.admin-tile:hover {
   color: var(--muted);
   text-align: right;
 }
+.extra-kinds {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.extra-kinds legend {
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.extra-kinds .chip-row {
+  gap: 6px 16px;
+}

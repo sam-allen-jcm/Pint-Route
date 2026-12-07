@@ -138,3 +138,15 @@ test("Google types decide what's a pub", () => {
   assert.equal(googleKind("hotel", ["hotel", "lodging", "bar"]), null);
   assert.equal(googleKind("restaurant", ["restaurant"]), null);
 });
+
+test("googleExtraKinds: a plain 'bar' tag doesn't make every pub a bar", async () => {
+  const { googleExtraKinds, kindsColumn } = await import("../src/worker/venueParse.ts");
+  assert.deepEqual(googleExtraKinds("pub", ["pub", "bar", "restaurant"]), []);
+  assert.deepEqual(googleExtraKinds("pub", ["pub", "bar", "sports_bar"]), ["bar"]);
+  assert.deepEqual(googleExtraKinds("bar", ["bar", "irish_pub"]), ["pub"]);
+  assert.deepEqual(googleExtraKinds("bar", ["bar", "beer_garden"]), []);
+  assert.deepEqual(googleExtraKinds("nightclub", ["night_club", "bar"]), ["bar"]);
+  assert.deepEqual(googleExtraKinds("taproom", ["brewery", "pub", "bar"]), ["pub"]);
+  assert.equal(kindsColumn(["bar", "nightclub"]), ",bar,nightclub,");
+  assert.equal(kindsColumn([]), null);
+});

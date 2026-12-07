@@ -11,7 +11,7 @@ import type { PlaceDetails } from "../shared/types";
 import type { Env } from "./env";
 import { getPlace, google } from "./google";
 import { HttpError } from "./http";
-import { googleKind, nameSimilarity, SEARCH_TYPES } from "./venueParse";
+import { googleExtraKinds, googleKind, kindsColumn, nameSimilarity, SEARCH_TYPES } from "./venueParse";
 import { forgetPlaceLists, metres, normalisePostcode, slugify } from "./venues";
 
 export interface Box {
@@ -87,6 +87,7 @@ export async function discoverCell(
 
   for (const p of places) {
     const kind = googleKind(p.primaryType, p.types);
+    const extra = kind ? kindsColumn(googleExtraKinds(kind, p.types)) : null;
     if (!kind || p.businessStatus === "CLOSED_PERMANENTLY" || !p.location) continue;
     const where = { lat: p.location.latitude, lng: p.location.longitude };
     const googleName = p.displayName?.text ?? "";
@@ -127,10 +128,11 @@ export async function discoverCell(
       matched++;
       await env.DB.prepare(
         `UPDATE venues SET google_place_id = ?, google_checked_at = ?, verified = 1, verified_at = ?,
-           kind = CASE WHEN admin_locked = 1 THEN kind ELSE ? END
+           kind = CASE WHEN admin_locked = 1 THEN kind ELSE ? END,
+           extra_kinds = CASE WHEN admin_locked = 1 THEN extra_kinds ELSE ? END
          WHERE id = ?`,
       )
-        .bind(p.id, now, now, kind, best.v.id)
+        .bind(p.id, now, now, kind, extra, best.v.id)
         .run();
       await env.DB.prepare("DELETE FROM google_candidates WHERE place_id = ?").bind(p.id).run();
     } else {

@@ -9,6 +9,21 @@ export const KIND_LABELS: Record<VenueKind, string> = {
   other: "Other licensed venue",
 };
 
+const SHORT_LABELS: Record<VenueKind, string> = {
+  pub: "Pub",
+  bar: "Bar",
+  taproom: "Taproom",
+  nightclub: "Nightclub",
+  club: "Club",
+  other: "Other",
+};
+
+/** "Pub", or "Pub & Bar" for a venue that's more than one type. */
+export function kindsLabel(kind: VenueKind, extraKinds: VenueKind[] = []): string {
+  if (!extraKinds.length) return KIND_LABELS[kind];
+  return [kind, ...extraKinds].map((k) => SHORT_LABELS[k]).join(" & ");
+}
+
 /** Filter chips on the search and area pages ("" = everything except members' clubs). */
 export const KIND_FILTERS: { value: string; label: string }[] = [
   { value: "", label: "All" },

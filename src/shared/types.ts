@@ -245,6 +245,8 @@ export interface VenueSummary {
   slug: string;
   name: string;
   kind: VenueKind;
+  /** Other types it also is, e.g. a pub that's also a bar (never includes `kind`). */
+  extraKinds: VenueKind[];
   /** Postal town or city, e.g. "Newbury". */
   town: string | null;
   /** For links to the town's page, e.g. "newbury". */
@@ -382,6 +384,7 @@ export interface AdminVenueRow {
   slug: string;
   name: string;
   kind: VenueKind;
+  extraKinds: VenueKind[];
   town: string | null;
   locality: string | null;
   postcode: string | null;

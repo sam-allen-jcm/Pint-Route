@@ -278,9 +278,9 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})$/)) && method === "PATCH") {
     const admin = await requireAdmin(request, env);
     const body = await readJson(request);
-    await adminUpdateVenue(env, m[1], body);
-    await audit(env, admin, "venue.edit", "venue", m[1], body);
-    return json(await getVenue(env, m[1], true));
+    const slug = await adminUpdateVenue(env, m[1], body);
+    await audit(env, admin, "venue.edit", "venue", slug, slug === m[1] ? body : { ...body, previousSlug: m[1] });
+    return json(await getVenue(env, slug, true));
   }
   // ---- Admin: Google decides what's a pub ----
   if (path === "/api/admin/venues/discover/plan" && method === "GET") {

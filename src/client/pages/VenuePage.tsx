@@ -9,7 +9,7 @@ import { TopNav } from "../components/TopNav";
 import { VenueAdminPanel } from "../components/VenueAdminPanel";
 import { VenueMap } from "../components/VenueMap";
 import { statusLabel } from "../format";
-import { KIND_LABELS, areaSlug, hygieneLabel } from "../venues";
+import { areaSlug, hygieneLabel, kindsLabel } from "../venues";
 import { NotFound } from "./NotFound";
 
 function formatDate(iso: string): string {
@@ -30,16 +30,24 @@ export function VenuePage() {
   const [showHours, setShowHours] = useState(false);
 
   useEffect(() => {
+    // Already showing it (the address just changed after a rename or redirect): don't reload.
+    if (venue?.slug === slug) return;
     let cancelled = false;
     setVenue(null);
     setError(null);
     api
       .getVenue(slug)
-      .then((v) => !cancelled && setVenue(v))
+      .then((v) => {
+        if (cancelled) return;
+        // An old address (the pub was renamed): show it at its current one.
+        if (v.slug !== slug) navigate(`/v/${v.slug}`, { replace: true });
+        setVenue(v);
+      })
       .catch((err: Error) => !cancelled && setError(err));
     return () => {
       cancelled = true;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug]);
 
   if (error) {
@@ -108,7 +116,7 @@ export function VenuePage() {
             </>
           )}
         </p>
-        <span className="badge">{KIND_LABELS[venue.kind]}</span>
+        <span className="badge">{kindsLabel(venue.kind, venue.extraKinds)}</span>
         <h1>{venue.name}</h1>
         <p className="venue-address">{[venue.address, venue.postcode].filter(Boolean).join(", ")}</p>
         {flag ? (
@@ -211,7 +219,15 @@ export function VenuePage() {
         )}
       </section>
 
-      {isAdmin && <VenueAdminPanel venue={venue} onSaved={setVenue} />}
+      {isAdmin && (
+        <VenueAdminPanel
+          venue={venue}
+          onSaved={(v) => {
+            setVenue(v);
+            if (v.slug !== slug) navigate(`/v/${v.slug}`, { replace: true });
+          }}
+        />
+      )}
 
       <p className="muted small venue-claim">
         🍺 <strong>Is this your pub?</strong> Business profiles are coming soon, so you'll be able to add your beers,

@@ -210,7 +210,7 @@ export async function adminVenues(
   const [count, rows] = await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM venues ${sql}`).bind(...binds),
     env.DB.prepare(
-      `SELECT slug, name, kind, town, locality, postcode, local_authority, status, verified, admin_locked,
+      `SELECT slug, name, kind, extra_kinds, town, locality, postcode, local_authority, status, verified, admin_locked,
               google_place_id, source
        FROM venues ${sql} ORDER BY name LIMIT ? OFFSET ?`,
     ).bind(...binds, PAGE + 1, p * PAGE),
@@ -219,6 +219,7 @@ export async function adminVenues(
     slug: string;
     name: string;
     kind: VenueKind;
+    extra_kinds: string | null;
     town: string | null;
     locality: string | null;
     postcode: string | null;
@@ -236,6 +237,7 @@ export async function adminVenues(
       slug: v.slug,
       name: v.name,
       kind: v.kind,
+      extraKinds: (v.extra_kinds ?? "").split(",").filter((k): k is VenueKind => Boolean(k) && k !== v.kind),
       town: v.town,
       locality: v.locality,
       postcode: v.postcode,

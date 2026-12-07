@@ -22,7 +22,7 @@ import { cached, forget } from "./cache";
 import type { Env } from "./env";
 import { getPlace, google } from "./google";
 import { HttpError } from "./http";
-import { nameSimilarity, parseVenue } from "./venueParse";
+import { kindsColumn, nameSimilarity, parseVenue } from "./venueParse";
 
 const FSA_DEFAULT_BASE = "https://api.ratings.food.gov.uk";
 /** FSA business type "Pub/bar/nightclub". */
@@ -56,6 +56,7 @@ interface VenueRow {
   google_place_id: string | null;
   google_checked_at: string | null;
   status: string;
+  extra_kinds: string | null;
 }
 
 // ---------- tidying the FSA's data ----------
@@ -273,7 +274,10 @@ export async function importAuthority(
   needs.forEach((r, i) => {
     const slug = taken.has(wanted[i]) ? `${wanted[i]}-${r.fsaId}` : wanted[i];
     taken.add(slug);
-    if (r.slug) slugUpdates.push(env.DB.prepare("UPDATE venues SET slug = ? WHERE fsa_id = ?").bind(slug, r.fsaId));
+    if (r.slug) {
+      slugUpdates.push(env.DB.prepare("UPDATE venues SET slug = ? WHERE fsa_id = ?").bind(slug, r.fsaId));
+      slugUpdates.push(...redirectStatements(env, r.slug, slug));
+    }
     r.slug = slug;
   });
   for (let i = 0; i < slugUpdates.length; i += 50) await env.DB.batch(slugUpdates.slice(i, i + 50));
@@ -353,10 +357,33 @@ export async function importAuthority(
 
 // ---------- searching ----------
 
-const LIST_COLS = "slug, name, kind, town, town_slug, locality, postcode, lat, lng";
+const LIST_COLS = "slug, name, kind, extra_kinds, town, town_slug, locality, postcode, lat, lng";
+
+/** ",bar,nightclub," → ["bar", "nightclub"] */
+function parseKinds(col: string | null): VenueKind[] {
+  return (col ?? "").split(",").filter((k): k is VenueKind => DRINKING_KINDS.includes(k));
+}
+const DRINKING_KINDS: string[] = ["pub", "bar", "taproom", "nightclub"];
+
+/**
+ * Statements that point an old venue address at its new one: the old address (and any older ones that
+ * led to it) redirect, and the new one stops redirecting if it once did.
+ */
+function redirectStatements(env: Env, oldSlug: string, newSlug: string): D1PreparedStatement[] {
+  if (oldSlug === newSlug) return [];
+  return [
+    env.DB.prepare("DELETE FROM venue_slug_redirects WHERE old_slug = ?").bind(newSlug),
+    env.DB.prepare("UPDATE venue_slug_redirects SET slug = ? WHERE slug = ?").bind(newSlug, oldSlug),
+    env.DB.prepare(
+      "INSERT INTO venue_slug_redirects (old_slug, slug) VALUES (?, ?) ON CONFLICT (old_slug) DO UPDATE SET slug = excluded.slug",
+    ).bind(oldSlug, newSlug),
+  ];
+}
 
 function toSummary(
-  r: Pick<VenueRow, "slug" | "name" | "kind" | "town" | "town_slug" | "locality" | "postcode" | "lat" | "lng">,
+  r: Pick<VenueRow, "slug" | "name" | "kind" | "town" | "town_slug" | "locality" | "postcode" | "lat" | "lng"> & {
+    extra_kinds?: string | null;
+  },
   from?: LatLng,
 ): VenueSummary {
   const location = r.lat !== null && r.lng !== null ? { lat: r.lat, lng: r.lng } : null;
@@ -364,6 +391,7 @@ function toSummary(
     slug: r.slug,
     name: r.name,
     kind: r.kind,
+    extraKinds: parseKinds(r.extra_kinds ?? null).filter((k) => k !== r.kind),
     town: r.town,
     townSlug: r.town_slug,
     locality: r.locality,
@@ -389,7 +417,13 @@ function kindFilter(kind: string | null): { sql: string; binds: string[] } {
   const kinds = ["pub", "bar", "taproom", "nightclub"];
   // The public only sees venues confirmed by Google (or approved by an admin), so a town only
   // appears once an admin has fully imported it.
-  if (kind && kinds.includes(kind)) return { sql: "kind = ? AND verified = 1", binds: [kind] };
+  // A venue shows under its main type and any extra ones (a pub that's also a bar is under both).
+  if (kind && kinds.includes(kind)) {
+    return {
+      sql: "(kind = ? OR (extra_kinds LIKE ? AND kind NOT IN ('club', 'other'))) AND verified = 1",
+      binds: [kind, `%,${kind},%`],
+    };
+  }
   return { sql: "kind NOT IN ('club', 'other') AND verified = 1", binds: [] };
 }
 
@@ -608,8 +642,15 @@ export async function adminUpdateVenue(
     town?: unknown;
     locality?: unknown;
     postcode?: unknown;
+    extraKinds?: unknown;
   },
-): Promise<void> {
+): Promise<string> {
+  const current = await env.DB.prepare("SELECT id, slug, name, town FROM venues WHERE slug = ?")
+    .bind(slug)
+    .first<{ id: number; slug: string; name: string; town: string | null }>();
+  if (!current) throw new HttpError(404, "We couldn't find that venue");
+  let newName = current.name;
+  let newTown = current.town;
   const sets: string[] = [];
   const values: unknown[] = [];
   const text = (v: unknown, max: number, label: string): string | null => {
@@ -624,6 +665,7 @@ export async function adminUpdateVenue(
   }
   if (body.town !== undefined) {
     const town = text(body.town, 60, "Town");
+    newTown = town;
     sets.push("town = ?", "town_slug = ?");
     values.push(town, town ? slugify(town) : null);
   }
@@ -640,6 +682,7 @@ export async function adminUpdateVenue(
   if (typeof body.name === "string") {
     const name = body.name.trim().replace(/\s+/g, " ");
     if (!name || name.length > 100) throw new HttpError(400, "Enter a name (up to 100 characters)");
+    newName = name;
     sets.push("name = ?");
     values.push(name);
   }
@@ -650,6 +693,13 @@ export async function adminUpdateVenue(
     values.push(body.kind);
     // Marking it as a pub, bar, taproom or nightclub approves it for the directory.
     if (["pub", "bar", "taproom", "nightclub"].includes(body.kind)) sets.push("verified = 1");
+  }
+  if (body.extraKinds !== undefined) {
+    if (!Array.isArray(body.extraKinds) || !body.extraKinds.every((k) => DRINKING_KINDS.includes(k))) {
+      throw new HttpError(400, "Unknown extra type");
+    }
+    sets.push("extra_kinds = ?");
+    values.push(kindsColumn([...new Set(body.extraKinds as string[])]));
   }
   if (typeof body.hidden === "boolean") {
     sets.push("status = ?");
@@ -663,16 +713,33 @@ export async function adminUpdateVenue(
     }
   }
   if (!sets.length) throw new HttpError(400, "Nothing to update");
-  const res = await env.DB.prepare(
-    `UPDATE venues SET ${sets.join(", ")}, admin_locked = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE slug = ?`,
-  )
-    .bind(...values, slug)
-    .run();
-  if (!res.meta.changes) throw new HttpError(404, "We couldn't find that venue");
-  const v = await env.DB.prepare("SELECT region FROM venues WHERE slug = ?")
-    .bind(slug)
+
+  // A new name or town gives it a new web address; the old one redirects.
+  let newSlug = current.slug;
+  if (newName !== current.name || newTown !== current.town) {
+    const wanted = slugify(`${newName} ${newTown ?? ""}`) || current.slug;
+    if (wanted !== current.slug) {
+      const taken = await env.DB.prepare("SELECT 1 FROM venues WHERE slug = ? AND id != ?")
+        .bind(wanted, current.id)
+        .first();
+      newSlug = taken ? `${wanted}-${current.id}` : wanted;
+    }
+  }
+  if (newSlug !== current.slug) {
+    sets.push("slug = ?");
+    values.push(newSlug);
+  }
+  await env.DB.batch([
+    env.DB.prepare(
+      `UPDATE venues SET ${sets.join(", ")}, admin_locked = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+    ).bind(...values, current.id),
+    ...redirectStatements(env, current.slug, newSlug),
+  ]);
+  const v = await env.DB.prepare("SELECT region FROM venues WHERE id = ?")
+    .bind(current.id)
     .first<{ region: string | null }>();
   await forgetPlaceLists(v?.region ?? null);
+  return newSlug;
 }
 
 // ---------- a venue's page ----------
@@ -724,7 +791,10 @@ async function linkToGoogle(env: Env, v: VenueRow): Promise<string | null> {
 /** GET /api/venues/:slug */
 export async function getVenue(env: Env, slug: string, asAdmin = false): Promise<VenueDetails> {
   // Only listed venues are public; admins see everything (so they can check and approve it).
-  const v = await env.DB.prepare(`SELECT * FROM venues WHERE slug = ? ${asAdmin ? "" : `AND ${DRINKING}`}`)
+  const v = await env.DB.prepare(
+    `SELECT * FROM venues WHERE slug = COALESCE((SELECT slug FROM venue_slug_redirects WHERE old_slug = ?1), ?1)
+     ${asAdmin ? "" : `AND ${DRINKING}`}`,
+  )
     .bind(slug)
     .first<VenueRow>();
   if (!v) throw new HttpError(404, "We couldn't find that venue");

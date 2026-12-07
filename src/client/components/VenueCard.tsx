@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import type { VenueKind, VenueSummary } from "../../shared/types";
 import { formatDistance } from "../format";
-import { KIND_LABELS } from "../venues";
+import { kindsLabel } from "../venues";
 
 const KIND_ICONS: Record<VenueKind, string> = {
   pub: "🍺",
@@ -35,7 +35,7 @@ export function VenueCard({
       <span className="crawl-link-text">
         <span className="crawl-link-name">{venue.name}</span>
         <span className="crawl-link-detail">
-          {KIND_LABELS[venue.kind]}
+          {kindsLabel(venue.kind, venue.extraKinds)}
           {where && ` · ${where}`}
         </span>
         {/* Pint Route scores arrive with the rating system (roadmap section 5). */}

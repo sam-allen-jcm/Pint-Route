@@ -359,6 +359,27 @@ const PUB_TYPES = ["pub", "irish_pub", "gastropub", "beer_garden"];
 const TAPROOM_TYPES = ["brewery", "brewpub"];
 const BAR_TYPES = ["bar", "wine_bar", "cocktail_bar", "sports_bar", "lounge_bar", "bar_and_grill"];
 const NIGHTCLUB_TYPES = ["night_club"];
+const SPECIFIC_BAR_TYPES = ["wine_bar", "cocktail_bar", "sports_bar", "lounge_bar"];
+
+/**
+ * Other types a venue also is, besides its main one. Google tags almost every pub "bar", so a plain
+ * "bar" tag only counts for nightclubs; pubs need a specific one (cocktail, wine, sports or lounge bar).
+ */
+export function googleExtraKinds(main: ParsedKind, types: string[] = []): ParsedKind[] {
+  const has = (list: string[]) => types.some((t) => list.includes(t));
+  const extra: ParsedKind[] = [];
+  if (main !== "pub" && has(PUB_TYPES.filter((t) => t !== "beer_garden"))) extra.push("pub");
+  if (main !== "bar" && has(main === "nightclub" ? BAR_TYPES : SPECIFIC_BAR_TYPES)) extra.push("bar");
+  if (main !== "taproom" && has(TAPROOM_TYPES)) extra.push("taproom");
+  if (main !== "nightclub" && has(NIGHTCLUB_TYPES)) extra.push("nightclub");
+  return extra;
+}
+
+/** ["bar", "nightclub"] → ",bar,nightclub," (null when empty), the form stored in venues.extra_kinds. */
+export function kindsColumn(kinds: string[]): string | null {
+  return kinds.length ? `,${kinds.join(",")},` : null;
+}
+
 /** What we ask Google for (all valid "Table A" place types). */
 export const SEARCH_TYPES = ["pub", "bar", "brewery", "brewpub", "beer_garden", "gastropub", "irish_pub", "night_club"];
 /** A hotel or golf club with a bar isn't a pub. */
