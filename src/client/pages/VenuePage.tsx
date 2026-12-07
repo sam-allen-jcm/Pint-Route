@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import type { VenueDetails } from "../../shared/types";
+import type { PlaceHours, VenueDetails } from "../../shared/types";
 import { api, ApiError } from "../api";
 import { useAuth } from "../auth";
 import { AddToCrawlSheet } from "../components/AddToCrawlSheet";
@@ -9,7 +9,6 @@ import { TopNav } from "../components/TopNav";
 import { VenueAdminPanel } from "../components/VenueAdminPanel";
 import { VenueMap } from "../components/VenueMap";
 import { VenueGallery } from "../components/VenueGallery";
-import { statusLabel } from "../format";
 import { areaSlug, hygieneLabel, kindsLabel } from "../venues";
 import { NotFound } from "./NotFound";
 
@@ -28,13 +27,15 @@ export function VenuePage() {
   const [venue, setVenue] = useState<VenueDetails | null>(null);
   const [error, setError] = useState<ApiError | Error | null>(null);
   const [adding, setAdding] = useState(false);
-  const [showHours, setShowHours] = useState(false);
+  // Fetched from Google only when tapped: null = not asked yet.
+  const [hours, setHours] = useState<PlaceHours | "loading" | "none" | "error" | null>(null);
 
   useEffect(() => {
     // Already showing it (the address just changed after a rename or redirect): don't reload.
     if (venue?.slug === slug) return;
     let cancelled = false;
     setVenue(null);
+    setHours(null);
     setError(null);
     api
       .getVenue(slug)
@@ -60,15 +61,33 @@ export function VenuePage() {
   }
   if (!venue) return <main className="page center muted">Loading…</main>;
 
-  const place = venue.place;
-  const flag = place ? statusLabel(place.businessStatus) : null;
   const directions = `https://www.google.com/maps/dir/?${new URLSearchParams({
     api: "1",
     destination: [venue.name, venue.postcode ?? venue.town].filter(Boolean).join(", "),
     ...(venue.placeId ? { destination_place_id: venue.placeId } : {}),
     travelmode: "walking",
   })}`;
-  const location = venue.location ?? place?.location ?? null;
+  const location = venue.location;
+  const loaded = hours !== null && typeof hours === "object" ? hours : null;
+  // A plain Google Maps link costs nothing (no API call).
+  const googleMapsUrl = venue.placeId
+    ? `https://www.google.com/maps/search/?${new URLSearchParams({
+        api: "1",
+        query: [venue.name, venue.postcode].filter(Boolean).join(", "),
+        query_place_id: venue.placeId,
+      })}`
+    : null;
+
+  async function loadHours() {
+    if (!venue?.placeId) return;
+    setHours("loading");
+    try {
+      const found = await api.placeHours([venue.placeId], "venue");
+      setHours(found[venue.placeId] ?? "none");
+    } catch {
+      setHours("error");
+    }
+  }
 
   function addToCrawl() {
     if (!user) {
@@ -103,14 +122,12 @@ export function VenuePage() {
         <span className="badge">{kindsLabel(venue.kind, venue.extraKinds)}</span>
         <h1>{venue.name}</h1>
         <p className="venue-address">{[venue.address, venue.postcode].filter(Boolean).join(", ")}</p>
-        {flag ? (
-          <p className="flag-text danger-text">⚠ {flag}</p>
-        ) : place?.openNow !== undefined && place?.openNow !== null ? (
-          <p className={place.openNow ? "open-now" : "closed-now"}>
-            {place.openNow ? "Open now" : "Closed now"}
-            {place.todayHours && <span className="muted"> · {place.todayHours.replace(/^[A-Za-z]+:\s*/, "")}</span>}
+        {loaded && loaded.openNow !== null && (
+          <p className={loaded.openNow ? "open-now" : "closed-now"}>
+            {loaded.openNow ? "Open now" : "Closed now"}
+            {loaded.todayHours && <span className="muted"> · {loaded.todayHours.replace(/^[A-Za-z]+:\s*/, "")}</span>}
           </p>
-        ) : null}
+        )}
       </header>
 
       <div className="venue-actions">
@@ -120,8 +137,8 @@ export function VenuePage() {
         <a className="btn btn-ghost" href={directions} target="_blank" rel="noreferrer">
           Directions ↗
         </a>
-        {place?.googleMapsUri && (
-          <a className="btn btn-plain" href={place.googleMapsUri} target="_blank" rel="noreferrer">
+        {googleMapsUrl && (
+          <a className="btn btn-plain" href={googleMapsUrl} target="_blank" rel="noreferrer">
             Google Maps ↗
           </a>
         )}
@@ -133,24 +150,29 @@ export function VenuePage() {
         </p>
       )}
 
-      {place && place.weekdayHours.length > 0 && (
+      {venue.placeId && (
         <section className="card venue-card">
-          <button
-            className="section-head hours-toggle"
-            onClick={() => setShowHours((v) => !v)}
-            aria-expanded={showHours}
-          >
-            <h2 className="section-title">Opening hours</h2>
-            <span className="text-btn">{showHours ? "Hide" : "Show"}</span>
-          </button>
-          {showHours && (
-            <ul className="hours-list">
-              {place.weekdayHours.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
+          {loaded ? (
+            <>
+              <h2 className="section-title">Opening hours</h2>
+              {loaded.weekdayHours.length ? (
+                <ul className="hours-list">
+                  {loaded.weekdayHours.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="muted small">Google doesn't list opening hours for this venue.</p>
+              )}
+              <p className="attribution">Opening hours from Google Maps</p>
+            </>
+          ) : (
+            <button className="btn btn-ghost btn-block" onClick={loadHours} disabled={hours === "loading"}>
+              {hours === "loading" ? "Checking…" : "🕒 Opening times"}
+            </button>
           )}
-          <p className="attribution">Opening hours from Google Maps</p>
+          {hours === "none" && <p className="muted small">Google doesn't list opening hours for this venue.</p>}
+          {hours === "error" && <p className="error small">Couldn't load the opening times. Please try again.</p>}
         </section>
       )}
 
@@ -227,7 +249,7 @@ export function VenuePage() {
         >
           Open Government Licence v3.0
         </a>
-        .{place && " Opening hours and status from Google Maps."} Details can change, so check with the venue.
+        .{loaded && " Opening hours from Google Maps."} Details can change, so check with the venue.
       </p>
 
       {adding && venue.placeId && (

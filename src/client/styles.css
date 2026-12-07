@@ -2819,3 +2819,20 @@ a.admin-tile:hover {
 .photo-upload.disabled {
   opacity: 0.6;
 }
+.hours-check {
+  align-self: flex-start;
+}
+.stats-h3 {
+  font-size: 0.95rem;
+  margin: 16px 0 6px;
+}
+.rank-table th {
+  text-align: left;
+  font-size: 0.75rem;
+  color: var(--muted);
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+.rank-table th.num {
+  text-align: right;
+}

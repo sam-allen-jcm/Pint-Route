@@ -79,7 +79,7 @@ pages and say so in your reply:
 | Location, "Show my location" (live dot on map) | Browser only (`watchPosition`); never sent to the Worker. Google sees map tile requests for the area shown. On the pub map (`/pubs/map`), the visible map bounds go to `/api/venues/in` to load pubs (not stored) | Until switched off / page closed |
 | IP address, request logs | Cloudflare (Workers observability logs); rate-limiter keys (IP, email, user id) | Short-term |
 | Cookie consent | CookieYes cookie `cookieyes-consent` | 1 year |
-| Usage stats: anonymous daily counts per event (+ coarse detail such as a country code) | D1 `usage_daily` (written by `src/worker/usage.ts`) | Indefinite (not personal data) |
+| Usage stats: anonymous daily counts per event (+ coarse detail such as a country code; `google_call` counts Google requests by price tier) | D1 `usage_daily` (written by `src/worker/usage.ts`) | Indefinite (not personal data) |
 | Share-link view count per crawl | D1 `crawls.shared_views` | With the crawl |
 | Website analytics (pages, referrer, browser, country; cookieless) | Cloudflare Web Analytics (auto-injected beacon) | Cloudflare's retention |
 

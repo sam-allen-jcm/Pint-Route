@@ -5,6 +5,7 @@ import {
   type Crawl,
   type CrawlRoute,
   type PlaceDetails,
+  type PlaceHours,
   type PlaceSummary,
   type RouteLeg,
   type Stop,
@@ -60,7 +61,12 @@ export function CrawlPage() {
   const [editToken, setEditToken] = useState<string | null>(() => savedCrawls.token(slug));
   const [crawl, setCrawl] = useState<Crawl | null>(null);
   const [loadError, setLoadError] = useState<ApiError | Error | null>(null);
-  const [places, setPlaces] = useState<Record<string, PlaceDetails>>({});
+  const [basePlaces, setPlaces] = useState<Record<string, PlaceDetails>>({});
+  // Opening hours are Google's most expensive request: fetched only when the crawl has a date
+  // (arrival checks, the day's hours) or someone taps "Check opening times".
+  const [hoursById, setHoursById] = useState<Record<string, PlaceHours>>({});
+  const [hoursAsked, setHoursAsked] = useState(false);
+  const [hoursLoading, setHoursLoading] = useState(false);
   const [route, setRoute] = useState<CrawlRoute | null>(null);
   const [routeError, setRouteError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -125,7 +131,7 @@ export function CrawlPage() {
   // ---- Fetch live place details for any stops we haven't loaded ----
   const placeIds = useMemo(() => crawl?.stops.map((s) => s.placeId) ?? [], [crawl]);
   useEffect(() => {
-    const missing = [...new Set(placeIds)].filter((id) => !places[id]);
+    const missing = [...new Set(placeIds)].filter((id) => !basePlaces[id]);
     if (!missing.length) return;
     let cancelled = false;
     api
@@ -135,7 +141,37 @@ export function CrawlPage() {
     return () => {
       cancelled = true;
     };
-  }, [placeIds, places]);
+  }, [placeIds, basePlaces]);
+
+  const needHours = hoursAsked || Boolean(crawl?.startsAt);
+  useEffect(() => {
+    if (!needHours) return;
+    const missing = [...new Set(placeIds)].filter((id) => !hoursById[id]);
+    if (!missing.length) return;
+    let cancelled = false;
+    setHoursLoading(true);
+    api
+      .placeHours(missing, "crawl")
+      .then((found) => {
+        if (cancelled) return;
+        // Remember ids Google had no hours for, so they aren't asked for again.
+        const empty: PlaceHours = { openNow: null, todayHours: null, weekdayHours: [], hours: null };
+        setHoursById((prev) => ({ ...prev, ...Object.fromEntries(missing.map((id) => [id, found[id] ?? empty])) }));
+      })
+      .catch(() => undefined)
+      .finally(() => !cancelled && setHoursLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [needHours, placeIds, hoursById]);
+
+  const places = useMemo(() => {
+    const out: Record<string, PlaceDetails> = {};
+    for (const [id, p] of Object.entries(basePlaces)) {
+      out[id] = hoursById[id] ? { ...p, ...hoursById[id], hoursLoaded: true } : p;
+    }
+    return out;
+  }, [basePlaces, hoursById]);
 
   // ---- Skipping pubs already visited (or closed) ----
   // On by default once there's something to skip: the route then runs from the
@@ -389,6 +425,12 @@ export function CrawlPage() {
     <section className="stack">
       {crawl.isPublic && <PublicCrawlPanel crawl={crawl} onChange={setCrawl} />}
       {scheduleLine}
+      {!needHours && stops.length > 0 && (
+        <button className="btn btn-ghost btn-small hours-check" onClick={() => setHoursAsked(true)}>
+          🕒 Check opening times
+        </button>
+      )}
+      {needHours && hoursLoading && <p className="muted small">Checking opening times…</p>}
       {meetingSection}
       {stops.length === 0 ? (
         <div className="empty">

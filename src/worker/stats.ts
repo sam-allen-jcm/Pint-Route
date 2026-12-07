@@ -33,7 +33,8 @@ export async function getStats(env: Env, days: number): Promise<StatsResponse> {
   const from = dayList[0];
   const fromTs = `${from}T00:00:00.000Z`;
 
-  const [totals, usage, signups, funnel, countries, areas] = await env.DB.batch([
+  const todayIso = today.toISOString().slice(0, 10);
+  const [totals, usage, signups, funnel, countries, areas, google] = await env.DB.batch([
     env.DB.prepare(
       `SELECT
          (SELECT COUNT(*) FROM users) AS users,
@@ -71,7 +72,14 @@ export async function getStats(env: Env, days: number): Promise<StatsResponse> {
       `SELECT area_place_id AS id, COUNT(*) AS count FROM crawls
        WHERE created_at >= ? AND area_place_id IS NOT NULL GROUP BY area_place_id ORDER BY count DESC LIMIT 20`,
     ).bind(fromTs),
+    // Google calls we made, by price tier, and what asked for opening hours.
+    env.DB.prepare(
+      `SELECT event, detail, SUM(count) AS total, SUM(CASE WHEN day = ? THEN count ELSE 0 END) AS today
+       FROM usage_daily WHERE event IN ('google_call', 'hours_requested') AND day >= ?
+       GROUP BY event, detail ORDER BY total DESC`,
+    ).bind(todayIso, from),
   ]);
+  const googleRows = google.results as { event: string; detail: string; total: number; today: number }[];
 
   const series: Record<string, number[]> = {};
   const index = new Map(dayList.map((d, i) => [d, i]));
@@ -105,6 +113,12 @@ export async function getStats(env: Env, days: number): Promise<StatsResponse> {
       shared: n(t.shared),
     },
     series,
+    googleCalls: googleRows
+      .filter((r) => r.event === "google_call")
+      .map((r) => ({ type: r.detail || "Other", today: n(r.today), total: n(r.total) })),
+    hoursRequests: googleRows
+      .filter((r) => r.event === "hours_requested")
+      .map((r) => ({ type: r.detail || "other", today: n(r.today), total: n(r.total) })),
     funnel: {
       created: n(f.created),
       withStop: n(f.with_stop),

@@ -141,7 +141,13 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
   for routes) in isolate memory and the Cloudflare Cache API. They're
   never written to D1.
 - Every Google request sends a **field mask**. Search asks only for basic fields (id, name,
-  address, location, status, type). Details add opening hours.
+  address, location, status, type). Details come in two separate calls to keep costs down:
+  **basic** (name, address, status) and **hours** (Google's most expensive tier), which is only
+  asked for when hours are shown: a tap on "Opening times" on a pub page, or on a crawl that has
+  a date (arrival checks) or where someone taps "Check opening times". Pub pages make no Google
+  call on load. Adding a stop checks the Place ID with an ID-only request, which Google doesn't charge for.
+- Every Google call (cache misses only) is counted by type in `usage_daily` (`google_call`), shown
+  in Admin → Stats → "Google calls by type".
   Routes asks only for leg distance, duration and polyline.
 - **Venue photos are our own**, not Google's: admins upload them in the pub editor. The browser
   resizes each to 1600 px plus a 480 px thumbnail and re-encodes as JPEG (dropping EXIF/GPS);
@@ -414,6 +420,7 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 | Method & path | Auth | Purpose |
 | --- | --- | --- |
 | `GET /api/places/search?q=&lat=&lng=&bias=` | – | Text Search (`q`, location-biased by `lat`/`lng`, else by `bias` = `south,west,north,east`; results filtered to drinking spots) or Nearby Search (`lat`/`lng` only: pubs, bars, breweries/taprooms, brewpubs, beer gardens, gastropubs, Irish pubs) |
+| `GET /api/places/hours?ids=a,b&for=venue\|crawl` | – | Opening hours from Google, only when they're shown |
 | `GET /api/places?ids=a,b,c` | – | Live details for stops |
 | `POST /api/admin/venues/:slug/photos` | admin | Multipart `large`, `small` (JPEGs, no EXIF), `width`, `height`: add a venue photo |
 | `DELETE /api/admin/photos/:id` / `POST /api/admin/photos/:id/cover` | admin | Delete a photo / make it the cover |

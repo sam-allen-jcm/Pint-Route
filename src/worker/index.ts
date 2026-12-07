@@ -56,7 +56,7 @@ import {
   resolveReport,
 } from "./admin";
 import type { Env } from "./env";
-import { getPlace, isPlaceId, searchPlaces, suggestCities, suggestPlaces, walkingRoute } from "./google";
+import { getPlace, getPlaceHours, isPlaceId, searchPlaces, suggestCities, suggestPlaces, walkingRoute } from "./google";
 import { HttpError, json, readJson } from "./http";
 import { getStats, isAdmin, requireAdmin } from "./stats";
 import { getGoogleQuotas } from "./googleCloud";
@@ -151,6 +151,16 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json({
       places: await suggestPlaces(env, q, country, parseBounds(url.searchParams.get("bias")), sessionToken),
     });
+  }
+  if (path === "/api/places/hours" && method === "GET") {
+    // Opening hours are Google's most expensive request, so they're asked for separately and only when shown.
+    const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);
+    if (!ids.length || ids.length > MAX_STOPS || !ids.every(isPlaceId)) throw new HttpError(400, "Invalid ids");
+    const purpose = url.searchParams.get("for");
+    track("hours_requested", purpose === "venue" || purpose === "crawl" ? purpose : "other");
+    const results = await Promise.allSettled(ids.map((id) => getPlaceHours(env, id)));
+    const hours = Object.fromEntries(results.flatMap((r, i) => (r.status === "fulfilled" ? [[ids[i], r.value]] : [])));
+    return json({ hours }, { headers: { "Cache-Control": "private, max-age=120" } });
   }
   if (path === "/api/places" && method === "GET") {
     const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);

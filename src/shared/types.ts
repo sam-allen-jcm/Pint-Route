@@ -23,15 +23,24 @@ export interface PlaceSummary {
   typeLabel: string | null;
 }
 
-/** Live place details, fetched from Places with short-lived caching only. */
-export interface PlaceDetails extends PlaceSummary {
-  googleMapsUri: string | null;
+/**
+ * Opening hours from Google. Fetched separately, and only when they're needed, because asking
+ * Google for hours puts a request in its most expensive price tier.
+ */
+export interface PlaceHours {
   openNow: boolean | null;
   /** Today's opening hours line, e.g. "Monday: 11:00 AM – 11:00 PM" */
   todayHours: string | null;
   weekdayHours: string[];
   /** Structured opening hours, to check a future arrival time. */
   hours: OpeningHours | null;
+}
+
+/** Live place details, fetched from Places with short-lived caching only. */
+export interface PlaceDetails extends PlaceSummary, PlaceHours {
+  googleMapsUri: string | null;
+  /** False until the hours have been fetched (GET /api/places/hours); until then the hours fields are empty. */
+  hoursLoaded: boolean;
   /** Our own cover photo (thumbnail URL) when the place is a venue we've photographed. Never Google's. */
   photoUrl: string | null;
 }
@@ -218,6 +227,10 @@ export interface StatsResponse {
   totals: { users: number; crawls: number; stops: number; visited: number; shared: number };
   /** Daily counts per event, aligned with `days`. */
   series: Record<string, number[]>;
+  /** Google calls Pint Route made (cache misses only), by price tier, today and over the period. */
+  googleCalls: { type: string; today: number; total: number }[];
+  /** Requests for opening hours by where they came from ("venue" page or "crawl"), including cached ones. */
+  hoursRequests: { type: string; today: number; total: number }[];
   /** What happened to crawls created in the period. */
   funnel: { created: number; withStop: number; withTwo: number; shared: number; visited: number };
   countries: { code: string; count: number }[];
@@ -293,8 +306,6 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   hygiene: { rating: string; date: string | null; url: string } | null;
   /** Our own photos, cover first. */
   photos: VenuePhoto[];
-  /** Live from Google (hours, status), when the venue is matched to a Google place. */
-  place: PlaceDetails | null;
   /** For the "More pubs in <town>" link. */
   townSlug: string | null;
   region: string | null;

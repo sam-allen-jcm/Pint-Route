@@ -19,6 +19,8 @@ const CHARTS: { title: string; events: string[] }[] = [
 
 /** Friendly names for the events table. */
 const EVENT_LABELS: Record<string, string> = {
+  google_call: "Google calls (all types)",
+  hours_requested: "Opening hours requested",
   crawl_created: "Crawl created",
   crawl_created_with_town: "Crawl created with a town",
   crawl_created_logged_in: "Crawl created while logged in",
@@ -133,6 +135,7 @@ export function StatsPage() {
           </section>
 
           <GoogleUsage />
+          <GoogleCalls stats={stats} days={days} />
 
           <section className="card stats-card">
             <h2 className="stats-h2">What happens to new crawls</h2>
@@ -270,6 +273,59 @@ function DailyChart({ title, days, values }: { title: string; days: string[]; va
         <span>{dayLabel(days[days.length - 1])}</span>
       </div>
     </figure>
+  );
+}
+
+/** Google calls we made, by price tier: shows where the Google bill comes from. */
+function GoogleCalls({ stats, days }: { stats: StatsResponse; days: number }) {
+  const where: Record<string, string> = { venue: "Pub pages (tapped)", crawl: "Crawls", other: "Other" };
+  return (
+    <section className="card stats-card">
+      <h2 className="stats-h2">Google calls by type</h2>
+      <p className="muted small">
+        Calls Pint Route made to Google (not counting repeats served from our short cache), today and over the last{" "}
+        {days} days. "Details: hours" is Google's most expensive tier; the browser's map loads aren't included (see
+        Google Maps today).
+      </p>
+      {stats.googleCalls.length ? (
+        <table className="rank-table">
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th className="num">Today</th>
+              <th className="num">{days} days</th>
+            </tr>
+          </thead>
+          <tbody>
+            {stats.googleCalls.map((r) => (
+              <tr key={r.type}>
+                <td>{r.type}</td>
+                <td className="num">{fmt(r.today)}</td>
+                <td className="num">{fmt(r.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : (
+        <p className="muted small">Nothing recorded yet (counting started with this version).</p>
+      )}
+      {stats.hoursRequests.length > 0 && (
+        <>
+          <h3 className="stats-h3">Who asked for opening hours</h3>
+          <table className="rank-table">
+            <tbody>
+              {stats.hoursRequests.map((r) => (
+                <tr key={r.type}>
+                  <td>{where[r.type] ?? r.type}</td>
+                  <td className="num">{fmt(r.today)} today</td>
+                  <td className="num">{fmt(r.total)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </section>
   );
 }
 

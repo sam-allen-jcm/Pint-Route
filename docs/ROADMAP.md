@@ -927,6 +927,9 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
 - [x] **Community**: public crawls, usernames, 1–5 star ratings, copy a crawl (done)
 - [ ] **Public profile pages** (`/u/<username>` listing someone's public crawls)
 - [x] **Moderation tools**: reports, unpublish/delete, rename usernames (done: admin dashboard)
+- [x] **Google cost cuts** (7 Dec): pub pages make no Google call until "Opening times" is tapped;
+      crawls fetch hours only with a date set or on "Check opening times"; free ID check when adding
+      stops; Google calls counted by type in Stats. Next: venue-based crawls, MapLibre + Protomaps
 - [ ] **Photograph Reading's pubs** and upload them (owner; upload is built: pub editor → Photos).
       Avoid recognisable people; ask landlords first
 - [ ] **Community near me**: sort public crawls by distance from the user

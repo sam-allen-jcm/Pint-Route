@@ -25,6 +25,7 @@ import type {
   CreatedCrawl,
   LatLng,
   PlaceDetails,
+  PlaceHours,
   PlaceSummary,
   GoogleQuotaResponse,
   StatsResponse,
@@ -252,6 +253,12 @@ export const api = {
   },
   makeCoverPhoto(id: number) {
     return request<{ photos: VenuePhoto[] }>(`/api/admin/photos/${id}/cover`, { method: "POST" }).then((r) => r.photos);
+  },
+  /** Opening hours from Google, only when they'll be shown (Google's most expensive request). */
+  placeHours(ids: string[], purpose: "venue" | "crawl") {
+    return request<{ hours: Record<string, PlaceHours> }>(
+      `/api/places/hours?ids=${ids.map(encodeURIComponent).join(",")}&for=${purpose}`,
+    ).then((r) => r.hours);
   },
   getVenue(slug: string) {
     return request<VenueDetails>(`/api/venues/${slug}`);

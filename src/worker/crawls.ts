@@ -13,7 +13,7 @@ import {
   type User,
 } from "../shared/types";
 import type { Env } from "./env";
-import { countryName, countryPlaceId, getArea, getMeetingPoint, getPlace, isPlaceId } from "./google";
+import { countryName, countryPlaceId, getArea, getMeetingPoint, isPlaceId, placeExists } from "./google";
 import { getUser } from "./auth";
 import { randomToken, sha256 } from "./crypto";
 import { containsLink } from "../shared/content";
@@ -457,8 +457,8 @@ export async function addStop(request: Request, env: Env, slug: string, body: { 
     .first<{ n: number; maxPos: number }>();
   if ((count?.n ?? 0) >= MAX_STOPS) throw new HttpError(400, `A crawl can have at most ${MAX_STOPS} stops`);
 
-  // Validates the id with Google (and warms the short-lived cache for the client).
-  await getPlace(env, placeId);
+  // Checks the id is real (an ID-only request, which Google doesn't charge for).
+  await placeExists(env, placeId);
 
   const position = (count?.maxPos ?? -1) + 1;
   const row = await env.DB.prepare(

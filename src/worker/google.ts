@@ -10,6 +10,7 @@ import type {
   LatLng,
   MeetingPoint,
   PlaceDetails,
+  PlaceHours,
   PlaceSummary,
 } from "../shared/types";
 import { isCountryCode } from "../shared/countries";
@@ -18,8 +19,11 @@ import type { HoursPeriod } from "../shared/hours";
 import { cached } from "./cache";
 import type { Env } from "./env";
 import { HttpError } from "./http";
+import { recordUsage } from "./usage";
 
 const PLACES = "https://places.googleapis.com/v1";
+/** Places API base URL (tests can point GOOGLE_PLACES_BASE at a local copy). */
+const placesBase = (env: Env) => (env.GOOGLE_PLACES_BASE || PLACES).replace(/\/+$/, "");
 const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
 const DETAILS_TTL = 300; // 5 minutes
@@ -62,7 +66,7 @@ const SEARCH_FIELDS = [
   "places.primaryTypeDisplayName",
 ].join(",");
 
-// Details: adds opening hours. (No Google photos: we show our own.)
+// Details, basic: name, address, location, status (Google's "Pro" price tier). No photos: we show our own.
 const DETAILS_FIELDS = [
   "id",
   "displayName",
@@ -72,6 +76,11 @@ const DETAILS_FIELDS = [
   "businessStatus",
   "primaryTypeDisplayName",
   "googleMapsUri",
+].join(",");
+
+// Details, hours only ("Enterprise" tier, the most expensive): asked for only when hours are needed.
+const HOURS_FIELDS = [
+  "id",
   "utcOffsetMinutes",
   "currentOpeningHours.openNow",
   "currentOpeningHours.weekdayDescriptions",
@@ -117,6 +126,8 @@ export async function google<T>(env: Env, url: string, fieldMask: string, body?:
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  // Count every call by price tier (anonymous totals for the Stats tab).
+  await recordUsage(env, "google_call", googleCallType(url, fieldMask));
   if (res.status === 404) throw new HttpError(404, "Place not found");
   if (!res.ok) {
     const text = await res.text();
@@ -124,6 +135,20 @@ export async function google<T>(env: Env, url: string, fieldMask: string, body?:
     throw new HttpError(502, "Google Maps request failed");
   }
   return (await res.json()) as T;
+}
+
+/** What a Google call is billed as, roughly: "Details: hours", "Text Search", "Routes"… */
+export function googleCallType(url: string, fieldMask: string): string {
+  if (url.includes("computeRoutes")) return "Routes";
+  if (url.includes(":searchText")) return "Text Search";
+  if (url.includes(":searchNearby")) return "Nearby Search";
+  if (url.includes(":autocomplete")) return "Autocomplete";
+  if (url.includes("/places/")) {
+    if (fieldMask === "id") return "Details: ID check (free)";
+    if (fieldMask.includes("OpeningHours")) return "Details: hours";
+    return "Details: basic";
+  }
+  return "Other";
 }
 
 function toSummary(p: GPlace): PlaceSummary {
@@ -169,7 +194,7 @@ export function searchPlaces(
     if (q) {
       // No type bias here: biasing towards "bar" pushes breweries and taprooms
       // out of the results. Instead, drinking spots are filtered below.
-      data = await google(env, `${PLACES}/places:searchText`, SEARCH_FIELDS, {
+      data = await google(env, `${placesBase(env)}/places:searchText`, SEARCH_FIELDS, {
         textQuery: q,
         pageSize: 20,
         // Prefer results near the user if we know where they are, otherwise in the
@@ -181,7 +206,7 @@ export function searchPlaces(
             : {}),
       });
     } else if (near) {
-      data = await google(env, `${PLACES}/places:searchNearby`, SEARCH_FIELDS, {
+      data = await google(env, `${placesBase(env)}/places:searchNearby`, SEARCH_FIELDS, {
         // Primary type, so hotels or cinemas that merely contain a bar are left out.
         includedPrimaryTypes: NEARBY_TYPES,
         maxResultCount: 20,
@@ -204,10 +229,26 @@ export function searchPlaces(
 export function getPlace(env: Env, id: string): Promise<PlaceDetails> {
   if (!isPlaceId(id)) throw new HttpError(400, "Invalid place id");
   return cached(`place${DETAILS_VERSION}:${id}`, DETAILS_TTL, async () => {
-    const p = await google<GPlace>(env, `${PLACES}/places/${encodeURIComponent(id)}`, DETAILS_FIELDS);
+    const p = await google<GPlace>(env, `${placesBase(env)}/places/${encodeURIComponent(id)}`, DETAILS_FIELDS);
     return {
       ...toSummary(p),
       googleMapsUri: p.googleMapsUri ?? null,
+      openNow: null,
+      todayHours: null,
+      weekdayHours: [],
+      hours: null,
+      hoursLoaded: false,
+      photoUrl: null,
+    };
+  });
+}
+
+/** A place's opening hours. Google's most expensive call: only when the hours will be shown or used. */
+export function getPlaceHours(env: Env, id: string): Promise<PlaceHours> {
+  if (!isPlaceId(id)) throw new HttpError(400, "Invalid place id");
+  return cached(`hours${DETAILS_VERSION}:${id}`, DETAILS_TTL, async () => {
+    const p = await google<GPlace>(env, `${placesBase(env)}/places/${encodeURIComponent(id)}`, HOURS_FIELDS);
+    return {
       openNow: p.currentOpeningHours?.openNow ?? null,
       todayHours: todayLine(p),
       weekdayHours: p.currentOpeningHours?.weekdayDescriptions ?? [],
@@ -215,9 +256,16 @@ export function getPlace(env: Env, id: string): Promise<PlaceDetails> {
         p.regularOpeningHours?.periods || p.currentOpeningHours?.periods
           ? { regular: p.regularOpeningHours?.periods ?? [], current: p.currentOpeningHours?.periods ?? [] }
           : null,
-      photoUrl: null,
     };
   });
+}
+
+/** Checks a Place ID is real. Asks only for the ID, which Google doesn't charge for. */
+export async function placeExists(env: Env, id: string): Promise<void> {
+  if (!isPlaceId(id)) throw new HttpError(400, "Invalid place id");
+  await cached(`exists:${id}`, 86_400, () =>
+    google<{ id: string }>(env, `${placesBase(env)}/places/${encodeURIComponent(id)}`, "id"),
+  );
 }
 
 const DIRECT_MAX_METERS = 200;
@@ -331,7 +379,7 @@ export function suggestCities(
       }[];
     }>(
       env,
-      `${PLACES}/places:autocomplete`,
+      `${placesBase(env)}/places:autocomplete`,
       "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text",
       {
         input: q,
@@ -362,7 +410,7 @@ export function countryPlaceId(env: Env, countryCode: string): Promise<string | 
   return cached(`country:${countryCode}`, COUNTRY_ID_TTL, async () => {
     const data = await google<{ suggestions?: { placePrediction?: { placeId: string } }[] }>(
       env,
-      `${PLACES}/places:autocomplete`,
+      `${placesBase(env)}/places:autocomplete`,
       "suggestions.placePrediction.placeId",
       { input: name, includedPrimaryTypes: ["country"], includedRegionCodes: [countryCode.toLowerCase()] },
     );
@@ -390,7 +438,7 @@ export function getArea(
     const qs = sessionToken ? `?sessionToken=${encodeURIComponent(sessionToken)}&languageCode=en` : "?languageCode=en";
     const p = await google<GArea>(
       env,
-      `${PLACES}/places/${encodeURIComponent(placeId)}${qs}`,
+      `${placesBase(env)}/places/${encodeURIComponent(placeId)}${qs}`,
       "id,formattedAddress,location,viewport,types,addressComponents",
     );
     if (!p.location) throw new HttpError(422, "That place has no location");
@@ -435,7 +483,7 @@ export function suggestPlaces(
       }[];
     }>(
       env,
-      `${PLACES}/places:autocomplete`,
+      `${placesBase(env)}/places:autocomplete`,
       "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text",
       {
         input: q,
@@ -473,7 +521,7 @@ export function getMeetingPoint(env: Env, placeId: string, sessionToken: string 
   if (!isPlaceId(placeId)) throw new HttpError(400, "Invalid place id");
   return cached(`meet:${placeId}`, DETAILS_TTL, async () => {
     const qs = sessionToken ? `?sessionToken=${encodeURIComponent(sessionToken)}&languageCode=en` : "?languageCode=en";
-    const p = await google<GPlace>(env, `${PLACES}/places/${encodeURIComponent(placeId)}${qs}`, MEET_FIELDS);
+    const p = await google<GPlace>(env, `${placesBase(env)}/places/${encodeURIComponent(placeId)}${qs}`, MEET_FIELDS);
     return {
       placeId: p.id,
       name: p.displayName?.text ?? p.formattedAddress ?? "Meeting point",

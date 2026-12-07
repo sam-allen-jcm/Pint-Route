@@ -8,7 +8,6 @@
 import type {
   FsaAuthority,
   LatLng,
-  PlaceDetails,
   VenueDetails,
   VenueKind,
   VenueSearchResult,
@@ -20,7 +19,7 @@ import type {
 } from "../shared/types";
 import { cached, forget } from "./cache";
 import type { Env } from "./env";
-import { getPlace, google } from "./google";
+import { google } from "./google";
 import { HttpError } from "./http";
 import { venuePhotos } from "./photos";
 import { kindsColumn, nameSimilarity, parseVenue } from "./venueParse";
@@ -800,14 +799,9 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
     .first<VenueRow>();
   if (!v) throw new HttpError(404, "We couldn't find that venue");
 
+  // No Google details here: name, address and location are ours. Hours are fetched only when
+  // someone taps "Opening times" (GET /api/places/hours), to keep Google costs down.
   const placeId = await linkToGoogle(env, v);
-  let place: PlaceDetails | null = null;
-  if (placeId) {
-    place = await getPlace(env, placeId).catch((err) => {
-      console.error("Google details failed for venue", slug, err);
-      return null;
-    });
-  }
   const { results: crawls } = placeId
     ? await env.DB.prepare(
         `SELECT DISTINCT c.slug, c.name, u.username
@@ -837,7 +831,6 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
             url: `https://ratings.food.gov.uk/business/${v.fsa_id}`,
           }
         : null,
-    place: place ? { ...place, photoUrl: null } : null,
     placeId,
     photos: await venuePhotos(env, v.id),
     publicCrawls: crawls.map((c) => ({ slug: c.slug, name: c.name, author: c.username ?? "Pint Route user" })),
