@@ -251,8 +251,8 @@ export async function createAdminVenue(
   await env.DB.prepare(
     `INSERT INTO venues (slug, name, kind, address, town, town_slug, locality, region, postcode, outcode, local_authority,
                          lat, lng, fsa_authority_id, google_place_id, google_checked_at, verified, verified_at,
-                         admin_locked, edited_fields, source)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ',name,kind,address,town,locality,postcode,status,', 'admin')`,
+                         admin_locked, edited_fields, source, published_at, checked_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ',name,kind,address,town,locality,postcode,status,', 'admin', ?, ?)`,
   )
     .bind(
       slug,
@@ -271,6 +271,9 @@ export async function createAdminVenue(
       google.authorityId ?? near?.authority_id ?? null,
       google.placeId,
       google.placeId ? now : null,
+      now,
+      // Added by an admin: published (and checked) straight away.
+      now,
       now,
     )
     .run();

@@ -159,11 +159,15 @@ export const api = {
       "/api/admin/towns",
     ).then((r) => r.towns);
   },
-  adminCheckVenue(slug: string, checked: boolean) {
-    return request<{ ok: true }>(`/api/admin/venues/${slug}/check`, {
+  /** publish | keep_hidden | unpublish | uncheck; answers with the updated venue. */
+  adminReviewVenue(slug: string, action: "publish" | "keep_hidden" | "unpublish" | "uncheck") {
+    return request<VenueDetails>(`/api/admin/venues/${slug}/review`, {
       method: "POST",
-      body: JSON.stringify({ checked }),
+      body: JSON.stringify({ action }),
     });
+  },
+  adminPublishConfirmed(townSlug: string) {
+    return request<{ published: number }>(`/api/admin/towns/${townSlug}/publish-confirmed`, { method: "POST" });
   },
   adminAddPub(body: Record<string, string>) {
     return request<{ slug: string }>("/api/admin/pubs", { method: "POST", body: JSON.stringify(body) });

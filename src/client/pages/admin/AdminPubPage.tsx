@@ -84,20 +84,19 @@ export function AdminPubPage() {
   const next = list && index >= 0 && index < list.length - 1 ? list[index + 1] : null;
   const checkedCount = list?.filter((r) => r.checkedAt).length ?? 0;
 
-  async function setChecked(checked: boolean) {
+  /** Publish / keep hidden (both mark it checked, then go to the next unchecked pub), or undo. */
+  async function review(action: "publish" | "keep_hidden" | "unpublish" | "uncheck") {
     if (!venue) return;
     setSaving(true);
+    setError(null);
     try {
-      await api.adminCheckVenue(venue.slug, checked);
-      const now = checked ? new Date().toISOString() : null;
-      setList((l) => l?.map((r) => (r.slug === venue.slug ? { ...r, checkedAt: now } : r)) ?? null);
-      if (checked && nextUnchecked) {
+      const updated = await api.adminReviewVenue(venue.slug, action);
+      const checkedAt = updated.admin?.checkedAt ?? null;
+      setList((l) => l?.map((r) => (r.slug === venue.slug ? { ...r, checkedAt, listed: updated.listed } : r)) ?? null);
+      if ((action === "publish" || action === "keep_hidden") && nextUnchecked) {
         navigate(`/admin/pubs/${nextUnchecked.slug}${context}`);
       } else {
-        setVenue({
-          ...venue,
-          admin: venue.admin && { ...venue.admin, checkedAt: now, checkedBy: checked ? "you" : null },
-        });
+        setVenue(updated);
       }
     } catch (err) {
       setError((err as Error).message);
@@ -133,7 +132,7 @@ export function AdminPubPage() {
         !error && <p className="muted">Loading…</p>
       ) : (
         <div className="stack pub-check">
-          <Listing venue={venue} save={save} saving={saving} />
+          <Listing venue={venue} review={review} save={save} saving={saving} />
 
           <section className="card stats-card field-list">
             <TextField
@@ -240,25 +239,35 @@ export function AdminPubPage() {
 
           <div className="check-bar">
             {prev && (
-              <Link className="btn btn-ghost btn-small" to={`/admin/pubs/${prev.slug}${context}`}>
-                ‹ Previous
+              <Link
+                className="btn btn-ghost btn-small"
+                aria-label="Previous pub"
+                to={`/admin/pubs/${prev.slug}${context}`}
+              >
+                ‹
               </Link>
             )}
             {a.checkedAt ? (
               <span className="small">
-                ✓ Checked{a.checkedBy ? ` by @${a.checkedBy}` : ""} {new Date(a.checkedAt).toLocaleDateString("en-GB")}{" "}
-                <button className="text-btn" onClick={() => setChecked(false)} disabled={saving}>
+                ✓ {venue.listed ? "Published" : "Kept hidden"}
+                {a.checkedBy ? ` by @${a.checkedBy}` : ""} {new Date(a.checkedAt).toLocaleDateString("en-GB")}{" "}
+                <button className="text-btn" onClick={() => review("uncheck")} disabled={saving}>
                   Undo
                 </button>
               </span>
             ) : (
-              <button className="btn btn-primary" onClick={() => setChecked(true)} disabled={saving}>
-                ✓ Checked{nextUnchecked ? " — next" : ""}
-              </button>
+              <span className="check-actions">
+                <button className="btn btn-ghost btn-small" onClick={() => review("keep_hidden")} disabled={saving}>
+                  Keep hidden
+                </button>
+                <button className="btn btn-primary" onClick={() => review("publish")} disabled={saving}>
+                  ✓ Publish{nextUnchecked ? " — next" : ""}
+                </button>
+              </span>
             )}
             {next && (
-              <Link className="btn btn-ghost btn-small" to={`/admin/pubs/${next.slug}${context}`}>
-                Next ›
+              <Link className="btn btn-ghost btn-small" aria-label="Next pub" to={`/admin/pubs/${next.slug}${context}`}>
+                ›
               </Link>
             )}
           </div>
@@ -288,43 +297,53 @@ function Row({ label, source, children }: { label: string; source?: Source; chil
 /** Whether the pub is in the public directory, why, and the button to change it. */
 function Listing({
   venue,
+  review,
   save,
   saving,
 }: {
   venue: VenueDetails;
+  review: (action: "publish" | "keep_hidden" | "unpublish" | "uncheck") => Promise<void>;
   save: (p: Record<string, unknown>) => Promise<void>;
   saving: boolean;
 }) {
   const a = venue.admin!;
-  const why =
+  // What the automatic checks suggest. Only you decide what's public.
+  const suggestion =
     a.status === "closed"
-      ? "Closed (gone from the FSA's register, or marked closed)."
-      : a.status === "hidden"
-        ? "Hidden by you."
-        : venue.listed
-          ? a.edited.includes("status") || a.edited.includes("kind") || a.source === "admin"
-            ? "Listed by you."
-            : "Listed: Google confirmed it's a pub or bar."
-          : ["club", "other"].includes(venue.kind)
-            ? `Not listed: its type is "${KIND_LABELS[venue.kind]}".`
-            : a.verified === 0
-              ? "Not listed: Google didn't recognise it as a pub or bar."
-              : "Not listed: new, not checked by Google yet.";
+      ? "The FSA no longer lists it (or it was marked closed), so it's most likely closed."
+      : ["club", "other"].includes(venue.kind)
+        ? `Its type is "${KIND_LABELS[venue.kind]}": change the type if it's really a pub or bar.`
+        : a.verified === 1
+          ? "Google says: it's a pub or bar ✓"
+          : a.verified === 0
+            ? "Google says: not a pub or bar (it may be filed as a restaurant, hotel, club…)"
+            : "Google hasn't checked it yet.";
+  const changed = a.checkedAt && a.fsaChangedAt && a.fsaChangedAt > a.checkedAt;
   return (
     <section className={`card stats-card listing-card ${venue.listed ? "is-listed" : ""}`}>
       <div className="section-head">
-        <strong>{venue.listed ? "✓ In the directory" : "Not in the directory"}</strong>
-        {venue.listed ? (
-          <button className="btn btn-ghost btn-small" onClick={() => save({ hidden: true })} disabled={saving}>
-            Hide it
+        <strong>{venue.listed ? "✓ Published (public)" : a.checkedAt ? "Kept hidden" : "Not published yet"}</strong>
+        {venue.listed && (
+          <button className="btn btn-ghost btn-small" onClick={() => review("unpublish")} disabled={saving}>
+            Unpublish
           </button>
-        ) : (
-          <button className="btn btn-primary btn-small" onClick={() => save({ hidden: false })} disabled={saving}>
-            List it
+        )}
+        {a.status !== "active" && (
+          <button
+            className="btn btn-ghost btn-small"
+            onClick={() => save({ hidden: false }).catch(() => undefined)}
+            disabled={saving}
+          >
+            Reopen
           </button>
         )}
       </div>
-      <p className="small muted">{why}</p>
+      <p className="small muted">{suggestion}</p>
+      {changed && (
+        <p className="small warn-text">
+          The FSA's details changed after you checked it: look over the fields marked FSA.
+        </p>
+      )}
     </section>
   );
 }

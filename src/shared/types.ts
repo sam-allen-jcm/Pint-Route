@@ -543,4 +543,8 @@ export interface VenueAdminInfo {
   } | null;
   checkedAt: string | null;
   checkedBy: string | null;
+  /** When it was published (made public); null = not public. */
+  publishedAt: string | null;
+  /** When the FSA's details last changed (or it closed): later than checkedAt = worth another look. */
+  fsaChangedAt: string | null;
 }

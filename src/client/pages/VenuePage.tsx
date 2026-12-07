@@ -236,7 +236,7 @@ export function VenuePage() {
 
       {isAdmin && (
         <p className="banner admin-edit-link">
-          Admin: {venue.listed ? "listed" : venue.hidden ? "hidden" : "not listed"}
+          Admin: {venue.listed ? "published" : venue.hidden ? "hidden" : "not published"}
           {venue.admin?.checkedAt ? " · checked ✓" : ""} ·{" "}
           <Link to={`/admin/pubs/${venue.slug}${venue.townSlug ? `?town=${venue.townSlug}` : ""}`}>
             Edit this pub ›

@@ -371,6 +371,11 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   Google-checked again. Renames/takeovers (a venue closed + a new FSA record at the same postcode or
   within 40 m) are listed in Admin → Imports to **Merge** or dismiss. Pub pages have a
   **"Closed or changed? Tell us"** link; reports appear in Admin → Pubs (Fixed / Dismiss / Mark closed).
+- **Publishing:** a venue is public only once an admin publishes it (`published_at`). The FSA import
+  and Google check just prepare a suggestion ("Google says: it's a pub or bar ✓"). Each pub screen
+  ends with **Keep hidden** or **✓ Publish — next**; a town list also offers "Publish the N pubs Google
+  confirmed" for a quick launch. Pubs added by hand are published straight away. If the FSA's details
+  change (or it closes) after you checked a pub, it appears under Show → "Changed since you checked".
 - **Checking pubs (Admin → Pubs):** pick a town ("34 of 94 checked"), then go through its pubs one at
   a time (`/admin/pubs/:slug?town=…`). Each field shows where it came from (**FSA**, **Google**, **You**)
   and has its own Edit; an edit locks only that field (`edited_fields`), so the FSA keeps updating the
@@ -472,7 +477,8 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 | `GET /api/community?sort=top\|new&country=&q=&page=` | – | Public crawls |
 | `GET /api/venues?q=\|near=lat,lng&kind=&page=` | – | Search the pub directory (our data only) |
 | `GET /api/admin/towns` | admin | Every town with venues: total, listed, checked |
-| `POST /api/admin/venues/:slug/check` | admin | `{ checked }` marks a venue as checked |
+| `POST /api/admin/venues/:slug/review` | admin | `{ action: publish\|keep_hidden\|unpublish\|uncheck }` |
+| `POST /api/admin/towns/:slug/publish-confirmed` | admin | Publishes every unchecked, Google-confirmed venue in a town |
 | `GET /api/operators` | – | Pub companies, breweries and "Independent" (for the editor) |
 | `GET /api/venues/regions` | – | Regions with venue and town counts |
 | `GET /api/venues/towns?region=` | – | Towns (all, or in one region) with counts and council, for browsing |

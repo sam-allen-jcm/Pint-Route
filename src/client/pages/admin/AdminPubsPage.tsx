@@ -11,9 +11,10 @@ type Town = { name: string; slug: string; total: number; listed: number; checked
 const SHOW = [
   { value: "all", label: "All" },
   { value: "unchecked", label: "Not checked yet" },
-  { value: "listed", label: "Listed" },
-  { value: "unlisted", label: "Not listed" },
-  { value: "new", label: "New from an update" },
+  { value: "listed", label: "Published" },
+  { value: "unlisted", label: "Not published" },
+  { value: "changed", label: "Changed since you checked" },
+  { value: "new", label: "Google hasn't checked yet" },
   { value: "matched", label: "Added by matching" },
   { value: "edited", label: "Edited by you" },
 ];
@@ -21,8 +22,8 @@ const SHOW = [
 function statusBadge(v: AdminVenueRow) {
   if (v.status === "hidden") return <span className="badge">Hidden</span>;
   if (v.status === "closed") return <span className="badge">Closed</span>;
-  if (v.listed) return <span className="badge public">Listed</span>;
-  return <span className="badge">Not listed</span>;
+  if (v.listed) return <span className="badge public">Published</span>;
+  return <span className="badge">{v.checkedAt ? "Kept hidden" : "Not published"}</span>;
 }
 
 /**
@@ -70,6 +71,28 @@ export function AdminPubsPage() {
   };
 
   const townInfo = towns?.find((t) => t.slug === town);
+  const [publishing, setPublishing] = useState(false);
+  // Google-confirmed pubs nobody has checked yet: the quick way to put a town live.
+  const confirmed =
+    rows?.filter(
+      (r) =>
+        !r.checkedAt && !r.listed && r.verified === 1 && r.status === "active" && !["club", "other"].includes(r.kind),
+    ).length ?? 0;
+
+  async function publishAllConfirmed() {
+    if (!town || !confirm(`Publish ${confirmed} pubs in ${townInfo?.name ?? town} that Google confirmed?`)) return;
+    setPublishing(true);
+    try {
+      await api.adminPublishConfirmed(town);
+      const [list, t] = await Promise.all([api.adminPubs(new URLSearchParams({ town, all: "1" })), api.adminTowns()]);
+      setRows(list.venues);
+      setTowns(t);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPublishing(false);
+    }
+  }
   const firstUnchecked = rows?.find((r) => !r.checkedAt);
   const context = town ? `?town=${town}` : "";
 
@@ -111,7 +134,7 @@ export function AdminPubsPage() {
                     <span className="crawl-link-text">
                       <span className="crawl-link-name">{t.name}</span>
                       <span className="crawl-link-detail">
-                        {t.checked} of {t.total} checked · {t.listed} listed
+                        {t.checked} of {t.total} checked · {t.listed} published
                       </span>
                       <span className="check-progress" aria-hidden>
                         <span style={{ width: `${Math.round((t.checked / Math.max(t.total, 1)) * 100)}%` }} />
@@ -160,6 +183,15 @@ export function AdminPubsPage() {
               </Link>
             )}
           </div>
+          {town && confirmed > 0 && (
+            <p className="small muted">
+              In a hurry?{" "}
+              <button className="text-btn" onClick={publishAllConfirmed} disabled={publishing}>
+                Publish the {confirmed} pubs Google confirmed
+              </button>{" "}
+              without checking each one (you can still check them later).
+            </p>
+          )}
           {!rows ? (
             <p className="muted small">Loading…</p>
           ) : !rows.length ? (
@@ -210,8 +242,8 @@ export function DataSources() {
           follows the FSA.
         </li>
         <li>
-          <span className="src-tag src-google">Google</span> <strong>Google Maps</strong>: whether it's a pub, bar or
-          nightclub (and so whether it's listed), and the link we use to show opening hours. Only changes when you press{" "}
+          <span className="src-tag src-google">Google</span> <strong>Google Maps</strong>: a suggestion of whether it's
+          a pub, bar or nightclub, and the link we use to show opening hours. Only changes when you press{" "}
           <strong>Google check</strong> for an area in Imports. Opening hours are never stored: they're fetched live
           when someone asks.
         </li>
@@ -220,7 +252,8 @@ export function DataSources() {
           owner, previous names and photos. Nothing automatic changes these.
         </li>
         <li>
-          New pubs found by the monthly update aren't listed until you look at them (Show → "New from an update").
+          <strong>Only pubs you publish are public.</strong> New pubs from updates wait until you check them, and if the
+          FSA changes a pub you've checked, it shows under Show → "Changed since you checked".
         </li>
       </ul>
     </details>

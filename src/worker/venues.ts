@@ -304,6 +304,9 @@ export async function importAuthority(
        region = excluded.region,
        postcode = CASE WHEN ${isEdited("postcode")} THEN venues.postcode ELSE excluded.postcode END,
        outcode = CASE WHEN ${isEdited("postcode")} THEN venues.outcode ELSE excluded.outcode END,
+       fsa_changed_at = CASE WHEN venues.fsa_name IS NOT NULL AND (venues.fsa_name IS NOT excluded.fsa_name
+           OR venues.fsa_address IS NOT excluded.fsa_address OR venues.fsa_town IS NOT excluded.fsa_town
+           OR venues.fsa_postcode IS NOT excluded.fsa_postcode) THEN excluded.seen_at ELSE venues.fsa_changed_at END,
        fsa_name = excluded.fsa_name, fsa_address = excluded.fsa_address, fsa_town = excluded.fsa_town,
        fsa_locality = excluded.fsa_locality, fsa_postcode = excluded.fsa_postcode,
        local_authority = excluded.local_authority,
@@ -363,9 +366,10 @@ export async function importAuthority(
 
   // Gone from the FSA's register: most likely closed.
   const closed = await env.DB.prepare(
-    "UPDATE venues SET status = 'closed' WHERE fsa_authority_id = ? AND source = 'fsa' AND status = 'active' AND (seen_at IS NULL OR seen_at < ?)",
+    `UPDATE venues SET status = 'closed', fsa_changed_at = ?
+     WHERE fsa_authority_id = ? AND source = 'fsa' AND status = 'active' AND (seen_at IS NULL OR seen_at < ?)`,
   )
-    .bind(authorityId, started)
+    .bind(started, authorityId, started)
     .run();
   const total = rows.length;
   await env.DB.prepare(
@@ -447,18 +451,18 @@ export function metres(a: LatLng, b: LatLng): number {
 /** SQL for the kind filter. Members' clubs are left out unless asked for. */
 function kindFilter(kind: string | null): { sql: string; binds: string[] } {
   // Admins' "Not listed" view: everything the public can't see (not confirmed yet, or not a pub).
-  if (kind === "other") return { sql: "(kind IN ('club', 'other') OR verified IS NOT 1)", binds: [] };
+  if (kind === "other") return { sql: "(kind IN ('club', 'other') OR published_at IS NULL)", binds: [] };
   const kinds = ["pub", "bar", "taproom", "nightclub"];
   // The public only sees venues confirmed by Google (or approved by an admin), so a town only
   // appears once an admin has fully imported it.
   // A venue shows under its main type and any extra ones (a pub that's also a bar is under both).
   if (kind && kinds.includes(kind)) {
     return {
-      sql: "(kind = ? OR (extra_kinds LIKE ? AND kind NOT IN ('club', 'other'))) AND verified = 1",
+      sql: "(kind = ? OR (extra_kinds LIKE ? AND kind NOT IN ('club', 'other'))) AND published_at IS NOT NULL",
       binds: [kind, `%,${kind},%`],
     };
   }
-  return { sql: "kind NOT IN ('club', 'other') AND verified = 1", binds: [] };
+  return { sql: "kind NOT IN ('club', 'other') AND published_at IS NOT NULL", binds: [] };
 }
 
 /** GET /api/venues?q=&near=lat,lng&kind=&page= */
@@ -648,7 +652,8 @@ export async function venuesInBounds(env: Env, params: URLSearchParams): Promise
 
 /** GET /api/venues/towns: every town with venues, for "Browse by town" (cached for 10 minutes). */
 /** What the public sees: confirmed drinking places only. */
-const DRINKING = "status = 'active' AND kind NOT IN ('club', 'other') AND verified = 1";
+/** Public: an admin has published it, and it's open and a drinking place. */
+const DRINKING = "status = 'active' AND kind NOT IN ('club', 'other') AND published_at IS NOT NULL";
 
 /** GET /api/venues/regions: regions (South East, Wales…) with how many venues and towns each has. */
 export function listRegions(env: Env): Promise<RegionSummary[]> {
@@ -1012,6 +1017,8 @@ async function adminInfo(env: Env, v: VenueRow): Promise<VenueAdminInfo> {
     fsa_postcode: string | null;
     checked_at: string | null;
     checked_by: number | null;
+    published_at: string | null;
+    fsa_changed_at: string | null;
     source: string;
   };
   const checker = row.checked_by
@@ -1037,15 +1044,64 @@ async function adminInfo(env: Env, v: VenueRow): Promise<VenueAdminInfo> {
         : null,
     checkedAt: row.checked_at,
     checkedBy: checker?.username ?? null,
+    publishedAt: row.published_at,
+    fsaChangedAt: row.fsa_changed_at,
   };
 }
 
-/** POST /api/admin/venues/:slug/check { checked }: an admin has (or hasn't) gone through this venue. */
-export async function setVenueChecked(env: Env, adminId: number, slug: string, checked: unknown): Promise<void> {
-  const res = await env.DB.prepare("UPDATE venues SET checked_at = ?, checked_by = ? WHERE slug = ?")
-    .bind(checked ? new Date().toISOString() : null, checked ? adminId : null, slug)
+/**
+ * POST /api/admin/venues/:slug/review { action }: what an admin decided after checking a venue.
+ *  publish     → public (and checked)      keep_hidden → checked, not public
+ *  unpublish   → not public any more       uncheck     → back to "not checked yet"
+ */
+export async function reviewVenue(env: Env, adminId: number, slug: string, action: unknown): Promise<void> {
+  const v = await env.DB.prepare("SELECT id, kind, status, region FROM venues WHERE slug = ?")
+    .bind(slug)
+    .first<{ id: number; kind: string; status: string; region: string | null }>();
+  if (!v) throw new HttpError(404, "We couldn't find that venue");
+  const now = new Date().toISOString();
+  let sql: string;
+  let binds: unknown[];
+  if (action === "publish") {
+    if (v.status === "closed") throw new HttpError(400, "It's marked closed: reopen it first");
+    if (["club", "other"].includes(v.kind)) {
+      throw new HttpError(400, "Set its type to a pub, bar, taproom or nightclub before publishing it");
+    }
+    sql = `UPDATE venues SET published_at = COALESCE(published_at, ?), published_by = COALESCE(published_by, ?),
+             checked_at = ?, checked_by = ?, status = 'active' WHERE id = ?`;
+    binds = [now, adminId, now, adminId, v.id];
+  } else if (action === "keep_hidden") {
+    sql = "UPDATE venues SET published_at = NULL, published_by = NULL, checked_at = ?, checked_by = ? WHERE id = ?";
+    binds = [now, adminId, v.id];
+  } else if (action === "unpublish") {
+    sql = "UPDATE venues SET published_at = NULL, published_by = NULL WHERE id = ?";
+    binds = [v.id];
+  } else if (action === "uncheck") {
+    sql = "UPDATE venues SET checked_at = NULL, checked_by = NULL WHERE id = ?";
+    binds = [v.id];
+  } else {
+    throw new HttpError(400, "Unknown action");
+  }
+  await env.DB.prepare(sql)
+    .bind(...binds)
     .run();
-  if (!res.meta.changes) throw new HttpError(404, "We couldn't find that venue");
+  await forgetPlaceLists(v.region);
+}
+
+/**
+ * POST /api/admin/towns/:slug/publish-confirmed: publishes every venue in a town that Google
+ * confirmed as a drinking place and nobody has checked yet (a quick way to put a town live).
+ */
+export async function publishConfirmed(env: Env, adminId: number, townSlug: string): Promise<number> {
+  const res = await env.DB.prepare(
+    `UPDATE venues SET published_at = ?, published_by = ?
+     WHERE town_slug = ? AND status = 'active' AND verified = 1 AND kind NOT IN ('club', 'other')
+       AND published_at IS NULL AND checked_at IS NULL`,
+  )
+    .bind(new Date().toISOString(), adminId, townSlug)
+    .run();
+  await forgetPlaceLists(null);
+  return res.meta.changes ?? 0;
 }
 
 /** GET /api/operators: the list admins pick from. */
@@ -1089,7 +1145,10 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
     townSlug: v.town_slug,
     region: v.region,
     hidden: v.status === "hidden",
-    listed: v.status === "active" && v.verified === 1 && !["club", "other"].includes(v.kind),
+    listed:
+      v.status === "active" &&
+      Boolean((v as VenueRow & { published_at?: string | null }).published_at) &&
+      !["club", "other"].includes(v.kind),
     adminLocked: v.admin_locked === 1,
     localAuthority: v.local_authority,
     hygiene:

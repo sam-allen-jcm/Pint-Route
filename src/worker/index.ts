@@ -76,7 +76,8 @@ import {
   getVenue,
   listAuthorities,
   listOperators,
-  setVenueChecked,
+  publishConfirmed,
+  reviewVenue,
   listRegions,
   listTowns,
   searchVenues,
@@ -325,12 +326,18 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json(await getVenue(env, slug, true));
   }
   // ---- Admin: Google decides what's a pub ----
-  if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})\/check$/)) && method === "POST") {
+  if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})\/review$/)) && method === "POST") {
     const admin = await requireAdmin(request, env);
-    const checked = Boolean((await readJson(request)).checked);
-    await setVenueChecked(env, admin.id, m[1], checked);
-    await audit(env, admin, checked ? "venue.checked" : "venue.unchecked", "venue", m[1]);
-    return json({ ok: true });
+    const action = (await readJson(request)).action;
+    await reviewVenue(env, admin.id, m[1], action);
+    await audit(env, admin, `venue.${String(action)}`, "venue", m[1]);
+    return json(await getVenue(env, m[1], true));
+  }
+  if ((m = path.match(/^\/api\/admin\/towns\/([a-z0-9-]{1,60})\/publish-confirmed$/)) && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    const published = await publishConfirmed(env, admin.id, m[1]);
+    await audit(env, admin, "town.publish_confirmed", "town", m[1], { published });
+    return json({ published });
   }
   if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})\/photos$/)) && method === "POST") {
     const admin = await requireAdmin(request, env);

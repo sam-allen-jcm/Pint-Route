@@ -127,9 +127,9 @@ export function AdminOverviewPage() {
             />
             <Tile label="Open reports" value={data.reports.open} to="/admin/crawls" />
             <Tile
-              label="Pubs listed"
+              label="Pubs published"
               value={data.venues.listed}
-              sub={`${data.venues.notListed} not listed`}
+              sub={`${data.venues.notListed} not published`}
               to="/admin/pubs?status=listed"
             />
             <Tile

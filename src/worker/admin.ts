@@ -105,8 +105,10 @@ export async function overview(env: Env): Promise<AdminOverview> {
         (SELECT COUNT(*) FROM crawls WHERE created_at >= ?) AS crawls_week,
         (SELECT COUNT(*) FROM crawls WHERE is_public = 1) AS public_crawls,
         (SELECT COUNT(*) FROM ratings) AS ratings,
-        (SELECT COUNT(*) FROM venues WHERE status = 'active' AND verified = 1 AND kind NOT IN ('club', 'other')) AS listed,
-        (SELECT COUNT(*) FROM venues WHERE status = 'active' AND NOT (verified = 1 AND kind NOT IN ('club', 'other'))) AS not_listed,
+        (SELECT COUNT(*) FROM venues WHERE ${LISTED}) AS listed,
+        (SELECT COUNT(*) FROM venues WHERE status = 'active' AND NOT (${LISTED.replace("status = 'active' AND ", "")})) AS not_listed,
+        (SELECT COUNT(*) FROM venues WHERE status != 'closed' AND checked_at IS NULL) AS to_check,
+        (SELECT COUNT(*) FROM venues WHERE checked_at IS NOT NULL AND fsa_changed_at > checked_at) AS changed,
         (SELECT COUNT(*) FROM venues WHERE status = 'hidden') AS hidden,
         (SELECT COUNT(*) FROM venues WHERE admin_locked = 1) AS edited,
         (SELECT COUNT(*) FROM fsa_imports) AS imported,
@@ -148,11 +150,18 @@ export async function overview(env: Env): Promise<AdminOverview> {
       link: "/admin/imports",
     });
   }
-  if (c.new_unchecked) {
+  if (c.changed) {
+    alerts.push({
+      level: "warn",
+      text: `${c.changed} checked pub(s) changed in the FSA data since you checked them`,
+      link: "/admin/pubs?status=changed",
+    });
+  }
+  if (c.to_check) {
     alerts.push({
       level: "info",
-      text: `${c.new_unchecked} new venue(s) from re-imports, not listed until approved or Google-checked`,
-      link: "/admin/pubs?status=new",
+      text: `${c.to_check} pub(s) waiting to be checked (not public until you publish them)`,
+      link: "/admin/pubs",
     });
   }
   if (c.finds) alerts.push({ level: "info", text: `${c.finds} Google find(s) to check`, link: "/admin/imports" });
@@ -200,7 +209,8 @@ export async function overview(env: Env): Promise<AdminOverview> {
 
 // ---------- pubs ----------
 
-const LISTED = "status = 'active' AND verified = 1 AND kind NOT IN ('club', 'other')";
+/** Public: published by an admin, open, and a drinking place. */
+const LISTED = "status = 'active' AND published_at IS NOT NULL AND kind NOT IN ('club', 'other')";
 
 /** GET /api/admin/venues?q=&status=all|listed|unlisted|hidden|closed|edited&kind=&authority=&page= */
 export async function adminVenues(
@@ -226,6 +236,7 @@ export async function adminVenues(
   else if (status === "matched") where.push("source = 'fsa_match'");
   else if (status === "unchecked") where.push("status != 'closed' AND checked_at IS NULL");
   else if (status === "checked") where.push("checked_at IS NOT NULL");
+  else if (status === "changed") where.push("checked_at IS NOT NULL AND fsa_changed_at > checked_at");
   const town = params.get("town");
   if (town && /^[a-z0-9-]{1,60}$/.test(town)) {
     where.push("town_slug = ? AND status != 'closed'");
@@ -249,7 +260,7 @@ export async function adminVenues(
     env.DB.prepare(`SELECT COUNT(*) AS n FROM venues ${sql}`).bind(...binds),
     env.DB.prepare(
       `SELECT slug, name, kind, extra_kinds, town, locality, postcode, local_authority, status, verified, admin_locked,
-              google_place_id, source, checked_at
+              google_place_id, source, checked_at, published_at
        FROM venues ${sql} ORDER BY ltrim(replace(lower(name), 'the ', ''), ' ') LIMIT ? OFFSET ?`,
     ).bind(...binds, size + 1, p * size),
   ]);
@@ -268,6 +279,7 @@ export async function adminVenues(
     google_place_id: string | null;
     source: string;
     checked_at: string | null;
+    published_at: string | null;
   }[];
   return {
     total: (count.results[0] as { n: number }).n,
@@ -282,7 +294,7 @@ export async function adminVenues(
       postcode: v.postcode,
       localAuthority: v.local_authority,
       status: v.status,
-      listed: v.status === "active" && v.verified === 1 && !["club", "other"].includes(v.kind),
+      listed: v.status === "active" && Boolean(v.published_at) && !["club", "other"].includes(v.kind),
       verified: v.verified,
       adminLocked: v.admin_locked === 1,
       googleLinked: Boolean(v.google_place_id),
