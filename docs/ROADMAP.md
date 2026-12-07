@@ -926,7 +926,9 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
 - [x] **Change email and password** while logged in (done: My account)
 - [x] **Community**: public crawls, usernames, 1–5 star ratings, copy a crawl (done)
 - [ ] **Public profile pages** (`/u/<username>` listing someone's public crawls)
-- [ ] **Moderation tools**: an admin list of reported/public crawls, rename usernames
+- [x] **Moderation tools**: reports, unpublish/delete, rename usernames (done: admin dashboard)
+- [ ] **Photograph Reading's pubs** and upload them (owner; upload is built: pub editor → Photos).
+      Avoid recognisable people; ask landlords first
 - [ ] **Community near me**: sort public crawls by distance from the user
 - [ ] **Clean-up job** for long-unused guest crawls (Cron Trigger; the Privacy Policy already
       says we *may* delete them)
