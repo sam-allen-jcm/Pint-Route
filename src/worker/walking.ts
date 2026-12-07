@@ -9,7 +9,8 @@ import { decodePolyline, distanceMeters, encodePolyline, pathMeters } from "../s
 import type { Env } from "./env";
 import { recordUsage } from "./usage";
 
-const ORS_DEFAULT_BASE = "https://api.openrouteservice.org";
+// HeiGIT moved the API from api.openrouteservice.org (removed 24 Nov 2026); same paths and keys.
+const ORS_DEFAULT_BASE = "https://api.heigit.org/openrouteservice";
 const FRESH_DAYS = 90;
 /** Saved legs older than this are deleted by the hourly upkeep. */
 export const WALK_LEG_MAX_DAYS = 120;
