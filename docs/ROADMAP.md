@@ -922,6 +922,12 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
 
 ## 11. Backlog (smaller items)
 
+**Before full launch (owner, Google Cloud console):**
+- [ ] **Google daily caps:** APIs & Services → each API → Quotas & System Limits → "per day" limits.
+      Starting points: Places API (New) ~2,000/day, Routes API ~1,000/day, Maps JavaScript API ~2,000
+      map loads/day; tighten after a week of numbers (Admin → Stats shows usage against them)
+- [ ] **Billing budget alert:** Billing → Budgets & alerts (e.g. £50/month, alerts at 25/50/100%)
+
 - [x] **Self-serve account deletion and data export** (done: My account)
 - [x] **Change email and password** while logged in (done: My account)
 - [x] **Community**: public crawls, usernames, 1–5 star ratings, copy a crawl (done)
