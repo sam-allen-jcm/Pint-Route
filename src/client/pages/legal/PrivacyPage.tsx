@@ -148,11 +148,11 @@ export function PrivacyPage() {
               your device. Your location isn't sent to us.
               <br />
               <strong>"Show my location"</strong>: to show you as a dot on the map, updating as you walk while the page
-              is open. Your exact location stays on your device and is never sent to us. When the map follows you,
-              Google loads map images for the area around you, as it does for any part of the map you view. On the{" "}
-              <strong>pub map</strong>, the edges of the area on screen are sent to our server to load the pubs in it,
-              so when the map is centred on you, that area is roughly where you are. It's used only to answer that
-              request and isn't stored. Tap the button again to stop.
+              is open. Your exact location stays on your device and is never sent to us. When the map follows you, the
+              map provider (Google on crawl maps, OpenFreeMap on pub maps) loads map images for the area around you, as
+              it does for any part of the map you view. On the <strong>pub map</strong>, the edges of the area on screen
+              are sent to our server to load the pubs in it, so when the map is centred on you, that area is roughly
+              where you are. It's used only to answer that request and isn't stored. Tap the button again to stop.
             </td>
             <td>Consent (your browser asks permission first; you can say no)</td>
           </tr>
@@ -286,8 +286,8 @@ export function PrivacyPage() {
         </li>
         <li>
           <strong>Google LLC (Google Maps Platform)</strong>: pub search, pub details, opening hours, walking routes and
-          the map. Searches (and your location, if you tap "near me") are sent to Google. When you view a map, your
-          browser connects to Google directly, so Google receives your IP address. If you tap{" "}
+          the map on crawl pages. Searches (and your location, if you tap "near me") are sent to Google. When you view a
+          crawl's map, your browser connects to Google directly, so Google receives your IP address. If you tap{" "}
           <strong>Directions</strong>, Google Maps opens with the two places for that walk; anything Google Maps then
           does (such as using your location to guide you) is between you and Google. Google's use of this data is
           governed by the{" "}
@@ -295,6 +295,15 @@ export function PrivacyPage() {
             Google Privacy Policy
           </a>
           .
+        </li>
+        <li>
+          <strong>OpenFreeMap</strong>: the map images on pub pages and the pub map, made from OpenStreetMap data. Your
+          browser downloads them directly from OpenFreeMap's servers, so OpenFreeMap receives your IP address and the
+          area of the map you're looking at, as any website you load images from would. We don't send it anything else
+          about you, it doesn't set cookies, and your location (if you tap "Show my location") stays on your device.{" "}
+          <a href="https://openfreemap.org" target="_blank" rel="noreferrer">
+            openfreemap.org
+          </a>
         </li>
         <li>
           <strong>Resend, Inc.</strong>: sends our emails, such as email confirmation and password reset links, and

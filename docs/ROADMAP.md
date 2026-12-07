@@ -933,6 +933,9 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
 - [x] **Community**: public crawls, usernames, 1–5 star ratings, copy a crawl (done)
 - [ ] **Public profile pages** (`/u/<username>` listing someone's public crawls)
 - [x] **Moderation tools**: reports, unpublish/delete, rename usernames (done: admin dashboard)
+- [x] **Pub maps on MapLibre + OpenFreeMap** (7 Dec): pub pages and `/pubs/map` no longer use Google
+      Maps. Next: self-host the map images (Protomaps UK file on R2) before launch; crawl maps after
+      venue-based crawls
 - [x] **Publish only what's checked** (7 Dec): nothing is public until an admin publishes it; FSA and
       Google only suggest. Per-town "publish everything Google confirmed" for quick launches
 - [x] **Simpler pub checking** (7 Dec): Admin → Pubs → town → one pub at a time, per-field sources

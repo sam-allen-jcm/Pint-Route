@@ -3059,3 +3059,20 @@ a.admin-tile:hover {
 .check-actions .btn {
   white-space: nowrap;
 }
+/* More specific than MapLibre's own ".maplibregl-map { position: relative }", which loads later. */
+.map-wrap > .libre-map.maplibregl-map {
+  position: absolute;
+  inset: 0;
+}
+/* MapLibre's own markers are positioned by the library: keep our pins' look, not their offsets. */
+.ml-marker {
+  cursor: pointer;
+}
+/* On MapLibre the dot is centred by the marker's anchor, not by this offset (used on Google maps). */
+.ml-marker .me-dot {
+  transform: none;
+}
+/* The teardrop's point is its bottom-left corner before rotating: nudge it onto the spot. */
+.ml-marker .pin {
+  margin-bottom: 6px;
+}

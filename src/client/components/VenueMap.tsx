@@ -1,31 +1,20 @@
-import { AdvancedMarker, APIProvider, Map } from "@vis.gl/react-google-maps";
+import { useEffect, useRef } from "react";
 import type { LatLng } from "../../shared/types";
+import { htmlMarker, useLibreMap } from "./LibreMap";
 
-const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_KEY as string | undefined;
-const MAP_ID = (import.meta.env.VITE_GOOGLE_MAPS_MAP_ID as string | undefined) || "DEMO_MAP_ID";
-
-/** A small map with one pin. */
+/** A small map with one pin (pub pages). MapLibre with OpenStreetMap images: no Google call. */
 export function VenueMap({ location, name }: { location: LatLng; name: string }) {
-  if (!MAPS_KEY) return null;
-  return (
-    <div className="venue-map">
-      <APIProvider apiKey={MAPS_KEY}>
-        <Map
-          mapId={MAP_ID}
-          defaultCenter={location}
-          defaultZoom={16}
-          gestureHandling="cooperative"
-          disableDefaultUI
-          zoomControl
-          clickableIcons={false}
-        >
-          <AdvancedMarker position={location} title={name}>
-            <div className="pin">
-              <span>🍺</span>
-            </div>
-          </AdvancedMarker>
-        </Map>
-      </APIProvider>
-    </div>
-  );
+  const container = useRef<HTMLDivElement>(null);
+  const map = useLibreMap(container, { center: location, zoom: 16, cooperative: true });
+
+  useEffect(() => {
+    if (!map) return;
+    const pin = htmlMarker("pin", "<span>🍺</span>", name, "bottom").setLngLat([location.lng, location.lat]).addTo(map);
+    map.jumpTo({ center: [location.lng, location.lat] });
+    return () => {
+      pin.remove();
+    };
+  }, [map, location.lat, location.lng, name]);
+
+  return <div className="venue-map" ref={container} aria-label={`Map showing ${name}`} />;
 }

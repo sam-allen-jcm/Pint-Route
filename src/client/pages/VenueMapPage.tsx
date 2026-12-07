@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { AdvancedMarker, APIProvider, Map, useMap, type MapEvent } from "@vis.gl/react-google-maps";
+import type { Marker } from "maplibre-gl";
 import type { Bounds, VenueSummary } from "../../shared/types";
 import { api, ApiError } from "../api";
-import { MyLocationControls, MyLocationDot, useMyLocation } from "../components/MyLocation";
+import { htmlMarker, useLibreMap, useLibreMyLocation } from "../components/LibreMap";
+import { MyLocationControls } from "../components/MyLocation";
 import { TopNav } from "../components/TopNav";
 import { KIND_FILTERS, KIND_LABELS } from "../venues";
 
-const MAPS_KEY = import.meta.env.VITE_GOOGLE_MAPS_KEY as string | undefined;
-const MAP_ID = (import.meta.env.VITE_GOOGLE_MAPS_MAP_ID as string | undefined) || "DEMO_MAP_ID";
 /** Middle of Great Britain, zoomed out. */
 const UK = { center: { lat: 53.8, lng: -2.2 }, zoom: 6 };
 
@@ -61,37 +60,32 @@ export function VenueMapPage() {
         ))}
       </div>
       <div className="pub-map">
-        {MAPS_KEY ? (
-          <APIProvider apiKey={MAPS_KEY}>
-            <PubMap kind={kind} fitTo={areaBounds} />
-          </APIProvider>
-        ) : (
-          <div className="map-missing">
-            <p>
-              <strong>Map unavailable.</strong> Set the <code>VITE_GOOGLE_MAPS_KEY</code> build variable to show the
-              map.
-            </p>
-          </div>
-        )}
+        <PubMap kind={kind} fitTo={areaBounds} />
       </div>
       <p className="attribution">
-        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0.
+        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0. Map © OpenStreetMap
+        contributors, via OpenFreeMap.
       </p>
     </main>
   );
 }
 
+type Box = { south: number; west: number; north: number; east: number };
+
 function PubMap({ kind, fitTo }: { kind: string; fitTo: Bounds | null }) {
-  const me = useMyLocation();
+  const container = useRef<HTMLDivElement>(null);
+  const map = useLibreMap(container, { center: UK.center, zoom: UK.zoom });
+  const me = useLibreMyLocation(map);
   const [venues, setVenues] = useState<VenueSummary[]>([]);
   const [status, setStatus] = useState<"idle" | "loading" | "zoom" | "truncated" | "error">("zoom");
   const [selected, setSelected] = useState<VenueSummary | null>(null);
-  const lastBox = useRef<google.maps.LatLngBoundsLiteral | null>(null);
+  const lastBox = useRef<Box | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const seq = useRef(0);
+  const markers = useRef(new Map<string, Marker>());
 
   const load = useCallback(
-    (box: google.maps.LatLngBoundsLiteral) => {
+    (box: Box) => {
       clearTimeout(timer.current);
       // Wait until the map has settled, so a pan doesn't fire a request per frame.
       timer.current = setTimeout(() => {
@@ -116,47 +110,78 @@ function PubMap({ kind, fitTo }: { kind: string; fitTo: Bounds | null }) {
     [kind],
   );
 
-  // Reload when the filter changes.
+  // Load pubs for whatever is on screen after each move.
+  useEffect(() => {
+    if (!map) return;
+    const onMove = () => {
+      const b = map.getBounds();
+      const box = { south: b.getSouth(), west: b.getWest(), north: b.getNorth(), east: b.getEast() };
+      lastBox.current = box;
+      load(box);
+    };
+    const onClick = () => setSelected(null);
+    map.on("moveend", onMove);
+    map.on("click", onClick);
+    if (map.loaded()) onMove();
+    else map.once("load", onMove);
+    return () => {
+      map.off("moveend", onMove);
+      map.off("click", onClick);
+    };
+  }, [map, load]);
+
+  // Fit to the area once it's known (e.g. "Pubs in Reading").
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (!map || !fitTo || fitted.current) return;
+    fitted.current = true;
+    map.fitBounds(
+      [
+        [fitTo.low.lng, fitTo.low.lat],
+        [fitTo.high.lng, fitTo.high.lat],
+      ],
+      { padding: 40, maxZoom: 16, duration: 0 },
+    );
+  }, [map, fitTo]);
+
+  // Keep one marker per pub on screen.
+  useEffect(() => {
+    if (!map) return;
+    const keep = new Set<string>();
+    for (const v of venues) {
+      if (!v.location) continue;
+      keep.add(v.slug);
+      if (markers.current.has(v.slug)) continue;
+      const m = htmlMarker(`vpin vpin-${v.kind}`, "", v.name).setLngLat([v.location.lng, v.location.lat]).addTo(map);
+      m.getElement().addEventListener("click", (e) => {
+        e.stopPropagation();
+        setSelected(v);
+      });
+      markers.current.set(v.slug, m);
+    }
+    for (const [slug, m] of markers.current) {
+      if (!keep.has(slug)) {
+        m.remove();
+        markers.current.delete(slug);
+      }
+    }
+  }, [map, venues]);
+
+  // Highlight the selected pub.
+  useEffect(() => {
+    for (const [slug, m] of markers.current) {
+      m.getElement().firstElementChild?.classList.toggle("on", slug === selected?.slug);
+      m.getElement().style.zIndex = slug === selected?.slug ? "2" : "";
+    }
+  }, [selected, venues]);
+
   useEffect(() => {
     if (lastBox.current) load(lastBox.current);
   }, [load]);
 
-  const onIdle = (e: MapEvent) => {
-    const b = e.map.getBounds()?.toJSON();
-    if (!b) return;
-    lastBox.current = b;
-    load(b);
-  };
-
   return (
     <div className="map-wrap">
-      <Map
-        mapId={MAP_ID}
-        defaultCenter={UK.center}
-        defaultZoom={UK.zoom}
-        gestureHandling="greedy"
-        disableDefaultUI
-        zoomControl
-        clickableIcons={false}
-        onIdle={onIdle}
-        onClick={() => setSelected(null)}
-      >
-        {venues.map((v) =>
-          v.location ? (
-            <AdvancedMarker
-              key={v.slug}
-              position={v.location}
-              title={v.name}
-              onClick={() => setSelected(v)}
-              zIndex={selected?.slug === v.slug ? 1000 : undefined}
-            >
-              <div className={`vpin vpin-${v.kind} ${selected?.slug === v.slug ? "on" : ""}`} aria-hidden />
-            </AdvancedMarker>
-          ) : null,
-        )}
-        <MyLocationDot state={me} />
-        <FitOnce bounds={fitTo} />
-      </Map>
+      <div className="libre-map" ref={container} />
       <MyLocationControls state={me} />
 
       {status !== "idle" && !selected && (
@@ -204,16 +229,4 @@ function PubMap({ kind, fitTo }: { kind: string; fitTo: Bounds | null }) {
       )}
     </div>
   );
-}
-
-/** Fits the map to an area once it's known (e.g. "Pubs in Reading"). */
-function FitOnce({ bounds }: { bounds: Bounds | null }) {
-  const map = useMap();
-  const done = useRef(false);
-  useEffect(() => {
-    if (!map || !bounds || done.current) return;
-    done.current = true;
-    map.fitBounds({ south: bounds.low.lat, west: bounds.low.lng, north: bounds.high.lat, east: bounds.high.lng }, 40);
-  }, [map, bounds]);
-  return null;
 }

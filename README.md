@@ -149,6 +149,11 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 - Every Google call (cache misses only) is counted by type in `usage_daily` (`google_call`), shown
   in Admin → Stats → "Google calls by type".
   Routes asks only for leg distance, duration and polyline.
+- **Maps:** pub pages and the pub map (`/pubs/map`) use **MapLibre** (`maplibre-gl`, bundled, loaded
+  only on those pages) with OpenStreetMap images from **OpenFreeMap** (free, no key): `MAP_STYLE` in
+  `src/client/components/LibreMap.tsx`. To self-host later (a Protomaps UK file on R2), only that URL
+  changes. Crawl maps still use Google Maps, because they show Google places (Google's terms only allow
+  those on Google maps); they can switch once crawls use our own venues.
 - **Venue photos are our own**, not Google's: admins upload them in the pub editor. The browser
   resizes each to 1600 px plus a 480 px thumbnail and re-encodes as JPEG (dropping EXIF/GPS);
   they're stored in the R2 bucket `pint-route-photos` (binding `PHOTOS`) and served at `/media/…`.

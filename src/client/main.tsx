@@ -1,4 +1,4 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth";
@@ -17,7 +17,7 @@ import { AdminPubsPage } from "./pages/admin/AdminPubsPage";
 import { AdminPubPage } from "./pages/admin/AdminPubPage";
 import { AdminUserPage, AdminUsersPage } from "./pages/admin/AdminUsersPage";
 import { RegionPage } from "./pages/RegionPage";
-import { VenueMapPage } from "./pages/VenueMapPage";
+
 import { VenuePage } from "./pages/VenuePage";
 import { VenueSearchPage } from "./pages/VenueSearchPage";
 import { CommunityPage } from "./pages/CommunityPage";
@@ -26,6 +26,9 @@ import { StatsPage } from "./pages/StatsPage";
 import { CrawlPage } from "./pages/CrawlPage";
 import { NotFound } from "./pages/NotFound";
 import "./styles.css";
+
+// The pub map uses MapLibre (large): downloaded only when it's opened.
+const VenueMapPage = lazy(() => import("./pages/VenueMapPage").then((m) => ({ default: m.VenueMapPage })));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
@@ -41,7 +44,14 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/account" element={<AccountPage />} />
           <Route path="/community" element={<CommunityPage />} />
           <Route path="/pubs" element={<VenueSearchPage />} />
-          <Route path="/pubs/map" element={<VenueMapPage />} />
+          <Route
+            path="/pubs/map"
+            element={
+              <Suspense fallback={<main className="page center muted">Loading map…</main>}>
+                <VenueMapPage />
+              </Suspense>
+            }
+          />
           <Route path="/pubs/region/:region" element={<RegionPage />} />
           <Route path="/pubs/:area" element={<VenueSearchPage />} />
           <Route path="/v/:slug" element={<VenuePage />} />

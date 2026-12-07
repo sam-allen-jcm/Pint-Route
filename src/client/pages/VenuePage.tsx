@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import type { PlaceHours, VenueDetails } from "../../shared/types";
 import { api, ApiError } from "../api";
@@ -6,12 +6,15 @@ import { useAuth } from "../auth";
 import { AddToCrawlSheet } from "../components/AddToCrawlSheet";
 import { SiteFooter } from "../components/SiteFooter";
 import { TopNav } from "../components/TopNav";
-import { VenueMap } from "../components/VenueMap";
+
 import { VenueGallery } from "../components/VenueGallery";
 import { VenueReportButton } from "../components/ReportSheet";
 import { areaSlug, hygieneLabel, kindsLabel, operatorLine } from "../venues";
 import { formatVenueAddress } from "../../shared/venueAddress";
 import { NotFound } from "./NotFound";
+
+// The map code (MapLibre) is large: only download it when a pub page shows a map.
+const VenueMap = lazy(() => import("../components/VenueMap").then((m) => ({ default: m.VenueMap })));
 
 function formatDate(iso: string): string {
   const d = new Date(`${iso}T12:00:00Z`);
@@ -185,7 +188,11 @@ export function VenuePage() {
         </section>
       )}
 
-      {location && <VenueMap location={location} name={venue.name} />}
+      {location && (
+        <Suspense fallback={<div className="venue-map" />}>
+          <VenueMap location={location} name={venue.name} />
+        </Suspense>
+      )}
 
       {venue.hygiene && (
         <section className="card venue-card">

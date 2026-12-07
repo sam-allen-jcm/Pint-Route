@@ -77,7 +77,7 @@ pages and say so in your reply:
 | Google finds with no FSA record (Place ID, kind, coordinates) | D1 `google_candidates` | Coordinates refreshed by each Google check; rows older than 30 days deleted (Google's caching limit) |
 | Guest edit tokens, last country | Browser localStorage `pint-route:crawls`, `pint-route:last-country` | Until cleared |
 | Location, "near me" | Sent to Worker and Google, not stored; rounded copy cached ≤5 min. Pub directory "Use my location": rounded, to the Worker only. Town list "Show distances": on the device only | Transient |
-| Location, "Show my location" (live dot on map) | Browser only (`watchPosition`); never sent to the Worker. Google sees map tile requests for the area shown. On the pub map (`/pubs/map`), the visible map bounds go to `/api/venues/in` to load pubs (not stored) | Until switched off / page closed |
+| Location, "Show my location" (live dot on map) | Browser only (`watchPosition`); never sent to the Worker. The map provider sees map image requests for the area shown (Google on crawl maps; OpenFreeMap on pub pages and `/pubs/map`). On the pub map (`/pubs/map`), the visible map bounds go to `/api/venues/in` to load pubs (not stored) | Until switched off / page closed |
 | IP address, request logs | Cloudflare (Workers observability logs); rate-limiter keys (IP, email, user id) | Short-term |
 | Cookie consent | CookieYes cookie `cookieyes-consent` | 1 year |
 | Usage stats: anonymous daily counts per event (+ coarse detail such as a country code; `google_call` counts Google requests by price tier) | D1 `usage_daily` (written by `src/worker/usage.ts`) | Indefinite (not personal data) |
@@ -88,8 +88,10 @@ pages and say so in your reply:
 slugs. If per-user analytics are ever wanted (e.g. PostHog), that needs CookieYes consent, a new
 processor and legal updates.
 
-**Processors:** Cloudflare (hosting, D1, logs, cookieless Web Analytics), Google Maps Platform (Places, Routes, Maps JS;
-the browser loads Maps directly; we don't use Google photos any more, venue photos are our own in R2), Resend (transactional email), CookieYes (consent).
+**Processors:** Cloudflare (hosting, D1, logs, cookieless Web Analytics), Google Maps Platform (Places, Routes, Maps JS
+on crawl maps; the browser loads Maps directly; we don't use Google photos any more, venue photos are our own in R2),
+OpenFreeMap (OpenStreetMap map images for the MapLibre maps on pub pages and `/pubs/map`, loaded by the browser; no cookies;
+`MAP_STYLE` in `src/client/components/LibreMap.tsx`, the one line to change to self-host on R2), Resend (transactional email), CookieYes (consent).
 The optional `GOOGLE_CLOUD_SA_KEY` (Monitoring Viewer only) lets `/stats` read aggregate Google
 API usage and quotas from Cloud Monitoring (`src/worker/googleCloud.ts`); no user data goes to Google there.
 Google Maps terms require us to bind users to the Google Maps/Google Earth Additional Terms and

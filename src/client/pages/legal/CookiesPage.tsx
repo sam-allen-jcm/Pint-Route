@@ -83,12 +83,16 @@ export function CookiesPage() {
       <h2>Third-party services</h2>
       <ul>
         <li>
-          <strong>Google Maps</strong>: when you view a map, your browser loads it from Google. Google may use cookies
-          or similar technologies under its own policies. See{" "}
+          <strong>Google Maps</strong>: when you view a crawl's map, your browser loads it from Google. Google may use
+          cookies or similar technologies under its own policies. See{" "}
           <a href="https://policies.google.com/technologies/cookies" target="_blank" rel="noreferrer">
             how Google uses cookies
           </a>
           .
+        </li>
+        <li>
+          <strong>OpenFreeMap</strong>: the maps on pub pages and the pub map load their images from OpenFreeMap. It
+          doesn't set cookies.
         </li>
         <li>
           <strong>Cloudflare</strong>: hosts the site and may set cookies needed for security, such as protecting
