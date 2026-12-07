@@ -375,7 +375,7 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   "It changed its name" ticked, or typed in the editor. Shown as "Previously known as…" and matched
   by search ("formerly …" on the result).
 - **Owner or brewery** (`operators`, `venues.operator_id`): pub company, brewery or independent,
-  picked in the editor (or added there). Shown on the pub page. Setting only the owner doesn't lock
+  picked in the editor (or added there). Shown on the pub page and as a tag on town pub lists. Setting only the owner doesn't lock
   the listing against FSA updates.
 - **Display address** (`src/shared/venueAddress.ts`): street lines, then village, town and postcode,
   dropping repeats (council name, town twice, postcode in a line, the pub's own or old name at the

@@ -550,13 +550,19 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
     ).bind(slugify(decoded), raw, ...binds, ...kind.binds),
     env.DB.prepare(
       `SELECT ${LIST_COLS},
-              (SELECT COUNT(DISTINCT s.crawl_id) FROM stops s WHERE s.place_id = venues.google_place_id) AS crawl_count
+              (SELECT COUNT(DISTINCT s.crawl_id) FROM stops s WHERE s.place_id = venues.google_place_id) AS crawl_count,
+              (SELECT o.name FROM operators o WHERE o.id = venues.operator_id) AS operator_name,
+              (SELECT o.kind FROM operators o WHERE o.id = venues.operator_id) AS operator_kind
        FROM venues WHERE ${where.sql} AND status = 'active' AND ${kind.sql}
        ORDER BY name LIMIT ? OFFSET ?`,
     ).bind(...binds, ...kind.binds, size + 1, page * size),
   ]);
   const total = (count.results[0] as { n: number } | undefined)?.n ?? 0;
-  const rows = list.results as (VenueRow & { crawl_count: number })[];
+  const rows = list.results as (VenueRow & {
+    crawl_count: number;
+    operator_name: string | null;
+    operator_kind: Operator["kind"] | null;
+  })[];
   // Show the area's name as the data spells it ("Reading", not "reading").
   const areaName =
     where.name ??
@@ -570,7 +576,11 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
     east: number | null;
   };
   return {
-    venues: rows.slice(0, size).map((r) => ({ ...toSummary(r), crawlCount: r.crawl_count })),
+    venues: rows.slice(0, size).map((r) => ({
+      ...toSummary(r),
+      crawlCount: r.crawl_count,
+      ...(r.operator_name && r.operator_kind ? { operator: { name: r.operator_name, kind: r.operator_kind } } : {}),
+    })),
     nextPage: rows.length > size ? page + 1 : null,
     areaName,
     total,

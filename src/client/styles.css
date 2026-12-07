@@ -2866,3 +2866,35 @@ a.admin-tile:hover {
   background: var(--surface-2);
   font-size: 0.85rem;
 }
+.operator-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--sans);
+  font-size: 0.7rem;
+  font-weight: 700;
+  vertical-align: 0.05em;
+  white-space: nowrap;
+}
+.operator-independent {
+  border-color: var(--sign-green);
+  color: var(--sign-green);
+}
+.operator-brewery {
+  border-color: var(--brass);
+  color: var(--amber-ink);
+  background: color-mix(in srgb, var(--amber) 18%, var(--surface));
+}
+@media (prefers-color-scheme: dark) {
+  .operator-brewery {
+    color: var(--amber);
+  }
+  .operator-independent {
+    border-color: #4f9a76;
+    color: #8fd1ae;
+  }
+}

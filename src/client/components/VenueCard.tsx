@@ -38,6 +38,11 @@ export function VenueCard({
         <span className="crawl-link-detail">
           {kindsLabel(venue.kind, venue.extraKinds)}
           {where && ` · ${where}`}
+          {venue.operator && (
+            <span className={`operator-tag operator-${venue.operator.kind}`}>
+              {venue.operator.kind === "independent" ? "Independent" : venue.operator.name}
+            </span>
+          )}
         </span>
         {/* Pint Route scores arrive with the rating system (roadmap section 5). */}
         <span className="venue-rating muted">

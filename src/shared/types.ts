@@ -278,6 +278,8 @@ export interface VenueSummary {
   crawlCount?: number;
   /** Search results only: the old name that matched, e.g. "The Catherine Wheel". */
   formerName?: string;
+  /** Town lists only: who runs it, when known. */
+  operator?: { name: string; kind: "pub_company" | "brewery" | "independent" } | null;
 }
 
 /** Who runs a venue. */
