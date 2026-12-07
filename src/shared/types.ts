@@ -572,7 +572,7 @@ export interface VenueAdminInfo {
   verified: number | null;
   googleLinked: boolean;
   /** Fields an admin has changed: these are kept when the FSA data is updated. */
-  edited: ("name" | "kind" | "address" | "town" | "locality" | "postcode" | "status")[];
+  edited: ("name" | "kind" | "address" | "town" | "locality" | "postcode" | "location" | "status")[];
   /** What the FSA itself has (refreshed on every update), or null if not known yet. */
   fsa: {
     name: string;
@@ -580,7 +580,11 @@ export interface VenueAdminInfo {
     town: string | null;
     locality: string | null;
     postcode: string | null;
+    /** The FSA's map position (some FSA records have none). */
+    location: LatLng | null;
   } | null;
+  /** For a venue with no position: roughly where it should be (other venues in its postcode district). */
+  mapCentre: LatLng | null;
   checkedAt: string | null;
   checkedBy: string | null;
   /** When it was published (made public); null = not public. */

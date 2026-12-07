@@ -301,8 +301,8 @@ export async function importAuthority(
   const upsert = env.DB.prepare(
     `INSERT INTO venues (slug, name, kind, address, town, town_slug, locality, region, postcode, outcode, local_authority,
                          lat, lng, fsa_id, fsa_authority_id, hygiene_rating, hygiene_rating_date, source, seen_at,
-                         fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fsa', ?, ?, ?, ?, ?, ?)
+                         fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode, fsa_lat, fsa_lng)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fsa', ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (fsa_id) DO UPDATE SET
        -- Fields an admin has edited stay as they are. On pubs an admin has checked or published, the
        -- FSA's changes wait in "To review" (its values are kept in fsa_*); everything else follows the FSA.
@@ -321,7 +321,10 @@ export async function importAuthority(
        fsa_name = excluded.fsa_name, fsa_address = excluded.fsa_address, fsa_town = excluded.fsa_town,
        fsa_locality = excluded.fsa_locality, fsa_postcode = excluded.fsa_postcode,
        local_authority = excluded.local_authority,
-       lat = excluded.lat, lng = excluded.lng, fsa_authority_id = excluded.fsa_authority_id,
+       -- A marker an admin placed stays put; otherwise the FSA's position (if it has one).
+       lat = CASE WHEN ${isEdited("location")} THEN venues.lat ELSE excluded.lat END,
+       lng = CASE WHEN ${isEdited("location")} THEN venues.lng ELSE excluded.lng END,
+       fsa_lat = excluded.fsa_lat, fsa_lng = excluded.fsa_lng, fsa_authority_id = excluded.fsa_authority_id,
        hygiene_rating = excluded.hygiene_rating, hygiene_rating_date = excluded.hygiene_rating_date,
        seen_at = excluded.seen_at,
        -- Back on the register: reopen it, unless an admin closed it (e.g. from a visitor's report).
@@ -354,6 +357,8 @@ export async function importAuthority(
       r.town,
       r.locality,
       r.postcode,
+      r.lat,
+      r.lng,
     ),
   );
   for (let i = 0; i < statements.length; i += 50) await env.DB.batch(statements.slice(i, i + 50));
@@ -760,10 +765,13 @@ export async function adminUpdateVenue(
     keepOldName?: unknown;
     /** Fields to put back to the FSA's version (and stop treating as edited). */
     resetFields?: unknown;
+    /** The map marker, placed by an admin: { lat, lng }. */
+    location?: unknown;
   },
 ): Promise<string> {
   const current = await env.DB.prepare(
-    `SELECT id, slug, name, town, edited_fields, fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode
+    `SELECT id, slug, name, town, edited_fields, fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode,
+            fsa_lat, fsa_lng
      FROM venues WHERE slug = ?`,
   )
     .bind(slug)
@@ -778,6 +786,8 @@ export async function adminUpdateVenue(
       fsa_town: string | null;
       fsa_locality: string | null;
       fsa_postcode: string | null;
+      fsa_lat: number | null;
+      fsa_lng: number | null;
     }>();
   if (!current) throw new HttpError(404, "We couldn't find that venue");
   let newName = current.name;
@@ -790,7 +800,12 @@ export async function adminUpdateVenue(
   if (body.resetFields !== undefined) {
     if (!Array.isArray(body.resetFields)) throw new HttpError(400, "Invalid fields");
     for (const f of body.resetFields) {
-      if (f === "name") {
+      if (f === "location") {
+        if (current.fsa_lat === null || current.fsa_lng === null)
+          throw new HttpError(400, "The FSA doesn't have a map position for this venue");
+        sets.push("lat = ?", "lng = ?");
+        values.push(current.fsa_lat, current.fsa_lng);
+      } else if (f === "name") {
         if (!current.fsa_name)
           throw new HttpError(400, "We don't have the FSA's version yet: it appears after the next update");
         newName = current.fsa_name;
@@ -881,6 +896,19 @@ export async function adminUpdateVenue(
     if (body.operatorId !== null && !Number.isInteger(body.operatorId)) throw new HttpError(400, "Unknown owner");
     sets.push("operator_id = ?");
     values.push(body.operatorId);
+  }
+  // The map marker, placed or moved by an admin: { lat, lng }.
+  if (body.location !== undefined) {
+    const p = (body.location ?? {}) as { lat?: unknown; lng?: unknown };
+    const lat = Number(p.lat);
+    const lng = Number(p.lng);
+    // Great Britain and Northern Ireland, with some room.
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < 49 || lat > 61.5 || lng < -9 || lng > 2.5) {
+      throw new HttpError(400, "That position isn't in the UK");
+    }
+    touched.add("location");
+    sets.push("lat = ?", "lng = ?");
+    values.push(Math.round(lat * 1e6) / 1e6, Math.round(lng * 1e6) / 1e6);
   }
   if (body.extraKinds !== undefined) {
     if (!Array.isArray(body.extraKinds) || !body.extraKinds.every((k) => DRINKING_KINDS.includes(k))) {
@@ -1062,7 +1090,19 @@ async function adminInfo(env: Env, v: VenueRow): Promise<VenueAdminInfo> {
     published_at: string | null;
     fsa_changed_at: string | null;
     source: string;
+    fsa_lat: number | null;
+    fsa_lng: number | null;
   };
+  // No position yet: start the marker map at other venues in the same postcode district (or town).
+  const near =
+    v.lat === null || v.lng === null
+      ? await env.DB.prepare(
+          `SELECT AVG(lat) AS lat, AVG(lng) AS lng FROM venues
+           WHERE lat IS NOT NULL AND (outcode = ? OR (? IS NULL AND town_slug = ?))`,
+        )
+          .bind(v.outcode, v.outcode, v.town_slug)
+          .first<{ lat: number | null; lng: number | null }>()
+      : null;
   const checker = row.checked_by
     ? await env.DB.prepare("SELECT username FROM users WHERE id = ?")
         .bind(row.checked_by)
@@ -1082,8 +1122,10 @@ async function adminInfo(env: Env, v: VenueRow): Promise<VenueAdminInfo> {
             town: row.fsa_town,
             locality: row.fsa_locality,
             postcode: row.fsa_postcode,
+            location: row.fsa_lat !== null && row.fsa_lng !== null ? { lat: row.fsa_lat, lng: row.fsa_lng } : null,
           }
         : null,
+    mapCentre: near?.lat != null && near?.lng != null ? { lat: near.lat, lng: near.lng } : null,
     checkedAt: row.checked_at,
     checkedBy: checker?.username ?? null,
     publishedAt: row.published_at,

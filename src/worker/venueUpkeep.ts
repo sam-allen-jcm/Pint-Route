@@ -158,8 +158,12 @@ export async function resolveMerge(
   const locality = pick("locality", o.locality, n.locality);
   const postcode = pick("postcode", o.postcode, n.postcode);
   const outcode = pick("postcode", o.outcode, n.outcode);
+  const lat = pick("location", o.lat, n.lat);
+  const lng = pick("location", o.lng, n.lng);
   const keptEdits = editedColumn(
-    (["name", "kind", "address", "town", "locality", "postcode"] as EditableField[]).filter((f) => edits.has(f)),
+    (["name", "kind", "address", "town", "locality", "postcode", "location"] as EditableField[]).filter((f) =>
+      edits.has(f),
+    ),
   );
 
   // Its address follows the (new) name; both old addresses redirect.
@@ -209,7 +213,7 @@ export async function resolveMerge(
          outcode = ?, lat = ?, lng = ?, fsa_id = ?, fsa_authority_id = ?, hygiene_rating = ?,
          hygiene_rating_date = ?, google_place_id = COALESCE(google_place_id, ?), seen_at = ?,
          status = 'active', admin_locked = ?, edited_fields = ?,
-         fsa_name = ?, fsa_address = ?, fsa_town = ?, fsa_locality = ?, fsa_postcode = ?,
+         fsa_name = ?, fsa_address = ?, fsa_town = ?, fsa_locality = ?, fsa_postcode = ?, fsa_lat = ?, fsa_lng = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE id = ?`,
     ).bind(
@@ -221,8 +225,8 @@ export async function resolveMerge(
       locality,
       postcode,
       outcode,
-      n.lat,
-      n.lng,
+      lat,
+      lng,
       n.fsa_id,
       n.fsa_authority_id,
       n.hygiene_rating,
@@ -236,6 +240,8 @@ export async function resolveMerge(
       n.town,
       n.locality,
       n.postcode,
+      (n as VenueRow & { fsa_lat?: number | null }).fsa_lat ?? n.lat,
+      (n as VenueRow & { fsa_lng?: number | null }).fsa_lng ?? n.lng,
       o.id,
     ),
     ...redirect(o.slug),

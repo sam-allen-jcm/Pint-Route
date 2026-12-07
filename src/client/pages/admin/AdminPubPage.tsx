@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { AdminVenueRow, Operator, VenueDetails, VenueKind } from "../../../shared/types";
+import type { AdminVenueRow, LatLng, Operator, VenueDetails, VenueKind } from "../../../shared/types";
 import { formatVenueAddress } from "../../../shared/venueAddress";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
@@ -12,6 +12,9 @@ import { DataSources } from "./AdminPubsPage";
 type Source = "FSA" | "Google" | "You";
 type TextKey = "name" | "address" | "locality" | "town" | "postcode";
 const EXTRA_KINDS: VenueKind[] = ["pub", "bar", "taproom", "nightclub"];
+
+// The marker map is MapLibre (a big download): loaded only when someone moves a marker.
+const PinPicker = lazy(() => import("../../components/PinPicker").then((m) => ({ default: m.PinPicker })));
 
 let operatorsCache: Promise<Operator[]> | null = null;
 
@@ -192,22 +195,7 @@ export function AdminPubPage() {
           </section>
 
           <section className="card stats-card field-list">
-            <Row label="Map position" source="FSA">
-              {venue.location ? (
-                <span>
-                  On the map{" "}
-                  <a
-                    href={`https://www.google.com/maps/search/?api=1&query=${venue.location.lat},${venue.location.lng}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    check ↗
-                  </a>
-                </span>
-              ) : (
-                <span className="warn-text">Missing: it won't show on maps or in distance sorting</span>
-              )}
-            </Row>
+            <LocationField venue={venue} save={save} />
             <Row label="Food hygiene" source="FSA">
               {venue.hygiene ? hygieneLabel(venue.hygiene.rating) : <span className="muted">None</span>}
             </Row>
@@ -215,7 +203,7 @@ export function AdminPubPage() {
               {a.googleLinked ? (
                 <span>Linked ✓ (opening hours are shown from Google, live)</span>
               ) : (
-                <span className="muted">Not linked: no opening hours, and it can't be added to crawls</span>
+                <span className="muted">Not linked: no opening hours (it can still be added to crawls)</span>
               )}
             </Row>
             <Row label="Record from">
@@ -656,6 +644,121 @@ function PreviousNames({ venue, save }: { venue: VenueDetails; save: (p: Record<
           Add
         </button>
       </form>
+    </Row>
+  );
+}
+
+/**
+ * The pub's map marker. "Move marker" opens a map: tap where the entrance is, or drag the pin, then
+ * save. Your position is never replaced by FSA updates; "Use FSA's" puts the FSA's back.
+ */
+function LocationField({
+  venue,
+  save,
+}: {
+  venue: VenueDetails;
+  save: (patch: Record<string, unknown>) => Promise<void>;
+}) {
+  const a = venue.admin!;
+  const mine = a.edited.includes("location");
+  const fsaLocation = a.fsa?.location ?? null;
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<LatLng | null>(venue.location);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setDraft(venue.location), [venue.location]);
+
+  async function run(patch: Record<string, unknown>) {
+    setBusy(true);
+    try {
+      await save(patch);
+      setEditing(false);
+    } catch {
+      // the page shows the error
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const centre = venue.location ?? a.mapCentre ?? { lat: 54.2, lng: -2.5 };
+  const moved =
+    draft !== null && (!venue.location || draft.lat !== venue.location.lat || draft.lng !== venue.location.lng);
+  const differsFromFsa =
+    mine &&
+    fsaLocation !== null &&
+    venue.location !== null &&
+    (fsaLocation.lat !== venue.location.lat || fsaLocation.lng !== venue.location.lng);
+
+  return (
+    <Row label="Map position" source={mine ? "You" : "FSA"}>
+      {editing ? (
+        <div className="stack">
+          <span className="hint">
+            Tap where the pub's entrance is, or drag the 🚩. Zoom in with the + button or by pinching.
+          </span>
+          <Suspense fallback={<div className="pin-picker map-loading muted">Loading map…</div>}>
+            <PinPicker
+              value={draft}
+              center={centre}
+              zoom={venue.location ? 18 : a.mapCentre ? 16 : 6}
+              onChange={(p) => setDraft({ lat: Math.round(p.lat * 1e6) / 1e6, lng: Math.round(p.lng * 1e6) / 1e6 })}
+            />
+          </Suspense>
+          <div className="public-actions">
+            <button
+              type="button"
+              className="btn btn-primary btn-small"
+              disabled={busy || !moved}
+              onClick={() => run({ location: draft })}
+            >
+              {busy ? "Saving…" : "Save position"}
+            </button>
+            <button
+              type="button"
+              className="btn btn-plain btn-small"
+              onClick={() => {
+                setDraft(venue.location);
+                setEditing(false);
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="stack">
+          {venue.location ? (
+            <span>
+              {mine ? "Set by you" : "From the FSA"} ·{" "}
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${venue.location.lat},${venue.location.lng}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                check on Google Maps ↗
+              </a>
+            </span>
+          ) : (
+            <span className="warn-text">
+              Missing: the FSA has no position for it, so it won't show on maps or in distance sorting. Add one.
+            </span>
+          )}
+          <div className="public-actions">
+            <button type="button" className="btn btn-ghost btn-small" onClick={() => setEditing(true)}>
+              {venue.location ? "Move marker" : "📍 Add marker"}
+            </button>
+            {differsFromFsa && (
+              <button
+                type="button"
+                className="text-btn small"
+                disabled={busy}
+                onClick={() => run({ resetFields: ["location"] })}
+              >
+                Use FSA's
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </Row>
   );
 }

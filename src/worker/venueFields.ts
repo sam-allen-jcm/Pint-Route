@@ -1,7 +1,7 @@
 // Per-field admin edits (venues.edited_fields, e.g. ",name,town,"). An edited field is never
 // overwritten by an FSA re-import or a Google check; everything else keeps updating.
 
-export const EDITABLE_FIELDS = ["name", "kind", "address", "town", "locality", "postcode", "status"] as const;
+export const EDITABLE_FIELDS = ["name", "kind", "address", "town", "locality", "postcode", "location", "status"] as const;
 export type EditableField = (typeof EDITABLE_FIELDS)[number];
 
 /** SQL: true when `field` has been edited by an admin. */
