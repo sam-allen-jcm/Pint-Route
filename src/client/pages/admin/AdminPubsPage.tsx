@@ -8,17 +8,6 @@ import { KIND_LABELS } from "../../venues";
 
 type Town = { name: string; slug: string; total: number; listed: number; checked: number };
 
-const SHOW = [
-  { value: "all", label: "All" },
-  { value: "unchecked", label: "Not checked yet" },
-  { value: "listed", label: "Published" },
-  { value: "unlisted", label: "Not published" },
-  { value: "changed", label: "Changed since you checked" },
-  { value: "new", label: "Google hasn't checked yet" },
-  { value: "matched", label: "Added by matching" },
-  { value: "edited", label: "Edited by you" },
-];
-
 function statusBadge(v: AdminVenueRow) {
   if (v.status === "hidden") return <span className="badge">Hidden</span>;
   if (v.status === "closed") return <span className="badge">Closed</span>;
@@ -36,7 +25,6 @@ export function AdminPubsPage() {
   const [params, setParams] = useSearchParams();
   const town = params.get("town");
   const q = params.get("q") ?? "";
-  const show = params.get("status") ?? "all";
   const [search, setSearch] = useState(q);
   const [towns, setTowns] = useState<Town[] | null>(null);
   const [rows, setRows] = useState<AdminVenueRow[] | null>(null);
@@ -55,29 +43,29 @@ export function AdminPubsPage() {
   useEffect(() => {
     if (!isAdmin || !listing) return setRows(null);
     setRows(null);
-    const p = new URLSearchParams(params);
+    // The whole town (or search) is loaded; the table's filters narrow it on the page.
+    const p = new URLSearchParams();
+    if (town) p.set("town", town);
+    if (q) p.set("q", q);
     p.set("all", "1");
     api
       .adminPubs(p)
       .then((r) => setRows(r.venues))
       .catch((err: Error) => setError(err.message));
-  }, [isAdmin, listing, params]);
+    // Only a new town or search reloads; filter changes don't.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, listing, town, q]);
 
   /** Fetches the list (and the towns' progress) again after a change, keeping the table on screen. */
   async function reload() {
-    const p = new URLSearchParams(params);
+    const p = new URLSearchParams();
+    if (town) p.set("town", town);
+    if (q) p.set("q", q);
     p.set("all", "1");
     const [list, t] = await Promise.all([api.adminPubs(p), api.adminTowns()]);
     setRows(list.venues);
     setTowns(t);
   }
-
-  const setParam = (key: string, value: string) => {
-    const p = new URLSearchParams(params);
-    if (value && value !== "all") p.set(key, value);
-    else p.delete(key);
-    setParams(p, { replace: true });
-  };
 
   const townInfo = towns?.find((t) => t.slug === town);
   const [publishing, setPublishing] = useState(false);
@@ -175,16 +163,6 @@ export function AdminPubsPage() {
             )}
           </p>
           <div className="admin-filters">
-            <label className="sort-select">
-              <span className="small muted">Show</span>
-              <select className="select" value={show} onChange={(e) => setParam("status", e.target.value)}>
-                {SHOW.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
             {firstUnchecked && (
               <Link className="btn btn-primary btn-small" to={`/admin/pubs/${firstUnchecked.slug}${context}`}>
                 Start checking ›
@@ -396,6 +374,100 @@ function AddPubForm({ onAdded }: { onAdded: (slug: string) => void }) {
   );
 }
 
+type Filter = {
+  key: string;
+  label: string;
+  options: { value: string; label: string; test: (v: AdminVenueRow) => boolean }[];
+};
+
+/** Hidden: an admin hid it, or checked it and chose "Keep hidden". */
+const isHidden = (v: AdminVenueRow) => v.status === "hidden" || (!v.listed && Boolean(v.checkedAt));
+
+/** The table's filters. Each is kept in the address (?pub=yes&chk=no), so a filtered view can be bookmarked. */
+const FILTERS: Filter[] = [
+  {
+    key: "pub",
+    label: "Published",
+    options: [
+      { value: "yes", label: "Published", test: (v) => v.listed },
+      { value: "no", label: "Not published", test: (v) => !v.listed },
+    ],
+  },
+  {
+    key: "hid",
+    label: "Hidden",
+    options: [
+      { value: "yes", label: "Hidden", test: isHidden },
+      { value: "no", label: "Not hidden", test: (v) => !isHidden(v) },
+    ],
+  },
+  {
+    key: "chk",
+    label: "Checked",
+    options: [
+      { value: "yes", label: "Checked", test: (v) => Boolean(v.checkedAt) },
+      { value: "no", label: "Not checked", test: (v) => !v.checkedAt },
+    ],
+  },
+  {
+    key: "g",
+    label: "Google says",
+    options: [
+      { value: "yes", label: "Drinking place", test: (v) => v.verified === 1 },
+      { value: "no", label: "Not a pub", test: (v) => v.verified === 0 },
+      { value: "none", label: "Not checked", test: (v) => v.verified === null },
+    ],
+  },
+  {
+    key: "kind",
+    label: "Type",
+    options: Object.entries(KIND_LABELS).map(([value, label]) => ({
+      value,
+      label,
+      test: (v: AdminVenueRow) => v.kind === value,
+    })),
+  },
+  {
+    key: "more",
+    label: "Other",
+    options: [
+      { value: "changed", label: "Changed since checked", test: (v) => v.changedSinceChecked },
+      { value: "edited", label: "Edited by you", test: (v) => v.adminLocked },
+      { value: "nolink", label: "No Google link", test: (v) => !v.googleLinked },
+      { value: "matched", label: "Added by matching", test: (v) => v.source === "fsa_match" },
+    ],
+  },
+];
+
+/** Older links used one ?status= filter: map those onto the new ones. */
+const LEGACY: Record<string, Record<string, string>> = {
+  listed: { pub: "yes" },
+  unlisted: { pub: "no" },
+  unchecked: { chk: "no" },
+  checked: { chk: "yes" },
+  changed: { more: "changed" },
+  edited: { more: "edited" },
+  new: { g: "none" },
+  matched: { more: "matched" },
+  hidden: { hid: "yes" },
+};
+
+function activeFilters(params: URLSearchParams): Record<string, string> {
+  const out: Record<string, string> = { ...(LEGACY[params.get("status") ?? ""] ?? {}) };
+  for (const g of FILTERS) {
+    const v = params.get(g.key);
+    if (v && g.options.some((o) => o.value === v)) out[g.key] = v;
+  }
+  return out;
+}
+
+function matches(v: AdminVenueRow, active: Record<string, string>): boolean {
+  return FILTERS.every((g) => {
+    const want = active[g.key];
+    return !want || (g.options.find((o) => o.value === want)?.test(v) ?? true);
+  });
+}
+
 type SortKey = "name" | "kind" | "postcode" | "google" | "status" | "checked";
 
 const statusRank = (v: AdminVenueRow) =>
@@ -419,6 +491,22 @@ function VenueTable({
   onChanged: () => Promise<void>;
 }) {
   const [filter, setFilter] = useState("");
+  const [params, setParams] = useSearchParams();
+  const active = activeFilters(params);
+  const setFilterParam = (key: string, value: string | null) => {
+    const p = new URLSearchParams(params);
+    p.delete("status"); // older links' single filter, now split into these
+    for (const [k, v] of Object.entries(active)) p.set(k, v);
+    if (value) p.set(key, value);
+    else p.delete(key);
+    setParams(p, { replace: true });
+  };
+  const clearFilters = () => {
+    const p = new URLSearchParams(params);
+    p.delete("status");
+    FILTERS.forEach((g) => p.delete(g.key));
+    setParams(p, { replace: true });
+  };
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<string | null>(null);
@@ -427,6 +515,7 @@ function VenueTable({
   const f = filter.trim().toLowerCase();
   const shown = rows
     .filter((v) => !f || `${v.name} ${v.address} ${v.operator ?? ""}`.toLowerCase().includes(f))
+    .filter((v) => matches(v, active))
     .sort((a, b) => {
       const val = (v: AdminVenueRow): string | number => {
         switch (sort.key) {
@@ -509,6 +598,44 @@ function VenueTable({
 
   return (
     <section className="venue-table-wrap">
+      <div className="venue-filters" role="group" aria-label="Filters">
+        {FILTERS.map((g) => (
+          <div key={g.key} className="venue-filter">
+            <span className="venue-filter-label small muted">{g.label}</span>
+            <div className="chips">
+              <button
+                type="button"
+                className={`chip ${active[g.key] ? "" : "on"}`}
+                aria-pressed={!active[g.key]}
+                onClick={() => setFilterParam(g.key, null)}
+              >
+                All
+              </button>
+              {g.options.map((o) => {
+                const on = active[g.key] === o.value;
+                const count = rows.filter(o.test).length;
+                return (
+                  <button
+                    key={o.value}
+                    type="button"
+                    className={`chip ${on ? "on" : ""}`}
+                    aria-pressed={on}
+                    disabled={!count && !on}
+                    onClick={() => setFilterParam(g.key, on ? null : o.value)}
+                  >
+                    {o.label} <span className="chip-count">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+        {Object.keys(active).length > 0 && (
+          <button type="button" className="text-btn small" onClick={clearFilters}>
+            Clear filters
+          </button>
+        )}
+      </div>
       <div className="venue-table-tools">
         <input
           type="search"

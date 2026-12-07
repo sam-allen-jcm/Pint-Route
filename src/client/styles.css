@@ -3288,3 +3288,47 @@ a.admin-tile:hover {
   flex-wrap: wrap;
   gap: 8px 18px;
 }
+
+/* Admin pub table filters: toggle chips per group. */
+.venue-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px 22px;
+  margin: 12px 0 4px;
+}
+.venue-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.chip {
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  color: inherit;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.chip.on {
+  background: var(--wood);
+  border-color: var(--wood);
+  color: var(--amber);
+}
+.chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.chip-count {
+  font-weight: 400;
+  opacity: 0.75;
+}
