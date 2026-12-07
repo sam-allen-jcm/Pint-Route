@@ -300,7 +300,8 @@ export async function importAuthority(
        lat = excluded.lat, lng = excluded.lng, fsa_authority_id = excluded.fsa_authority_id,
        hygiene_rating = excluded.hygiene_rating, hygiene_rating_date = excluded.hygiene_rating_date,
        seen_at = excluded.seen_at,
-       status = CASE WHEN venues.status = 'closed' THEN 'active' ELSE venues.status END,
+       -- Back on the register: reopen it, unless an admin closed it (e.g. from a visitor's report).
+       status = CASE WHEN venues.status = 'closed' AND venues.admin_locked = 0 THEN 'active' ELSE venues.status END,
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
   );
   const statements = rows.map((r) =>

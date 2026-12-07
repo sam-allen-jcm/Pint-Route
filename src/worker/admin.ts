@@ -111,7 +111,11 @@ export async function overview(env: Env): Promise<AdminOverview> {
         (SELECT COUNT(*) FROM fsa_imports) AS imported,
         (SELECT COUNT(*) FROM fsa_imports WHERE discovered_at IS NOT NULL) AS checked,
         (SELECT COUNT(*) FROM google_candidates WHERE dismissed = 0) AS finds,
-        (SELECT COUNT(*) FROM reports WHERE status = 'open') AS open_reports`,
+        (SELECT COUNT(*) FROM reports WHERE status = 'open') AS open_reports,
+        (SELECT COUNT(*) FROM venue_reports WHERE status = 'open') AS venue_reports,
+        (SELECT COUNT(*) FROM venue_merge_candidates WHERE status = 'open') AS merges,
+        (SELECT COUNT(*) FROM venues WHERE status = 'active' AND verified IS NULL
+           AND fsa_authority_id IN (SELECT authority_id FROM fsa_imports WHERE discovered_at IS NOT NULL)) AS new_unchecked`,
     ).bind(`${today}T00:00:00.000Z`, week, week),
     env.DB.prepare("SELECT id, username, created_at, email_verified_at FROM users ORDER BY id DESC LIMIT 8"),
     env.DB.prepare(
@@ -121,6 +125,7 @@ export async function overview(env: Env): Promise<AdminOverview> {
     env.DB.prepare("SELECT * FROM admin_audit ORDER BY id DESC LIMIT 10"),
     // Housekeeping (see the Privacy Policy's retention section).
     env.DB.prepare("DELETE FROM reports WHERE status = 'resolved' AND resolved_at < ?").bind(yearAgo),
+    env.DB.prepare("DELETE FROM venue_reports WHERE status = 'resolved' AND resolved_at < ?").bind(yearAgo),
     env.DB.prepare("DELETE FROM admin_audit WHERE created_at < ?").bind(twoYearsAgo),
     env.DB.prepare("DELETE FROM login_challenges WHERE expires_at < ?").bind(now()),
   ]);
@@ -128,6 +133,27 @@ export async function overview(env: Env): Promise<AdminOverview> {
   const alerts: AdminOverview["alerts"] = [];
   if (c.open_reports)
     alerts.push({ level: "warn", text: `${c.open_reports} report(s) waiting`, link: "/admin/crawls" });
+  if (c.venue_reports) {
+    alerts.push({
+      level: "warn",
+      text: `${c.venue_reports} "closed or changed" report(s) about pubs`,
+      link: "/admin/pubs",
+    });
+  }
+  if (c.merges) {
+    alerts.push({
+      level: "warn",
+      text: `${c.merges} possible rename(s) or takeover(s) to check`,
+      link: "/admin/imports",
+    });
+  }
+  if (c.new_unchecked) {
+    alerts.push({
+      level: "info",
+      text: `${c.new_unchecked} new venue(s) from re-imports, not listed until approved or Google-checked`,
+      link: "/admin/pubs?status=new",
+    });
+  }
   if (c.finds) alerts.push({ level: "info", text: `${c.finds} Google find(s) to check`, link: "/admin/imports" });
   if (c.imported > c.checked) {
     alerts.push({
@@ -195,6 +221,7 @@ export async function adminVenues(
   else if (status === "hidden") where.push("status = 'hidden'");
   else if (status === "closed") where.push("status = 'closed'");
   else if (status === "edited") where.push("admin_locked = 1");
+  else if (status === "new") where.push("status = 'active' AND verified IS NULL");
   const kind = params.get("kind");
   if (kind && ["pub", "bar", "taproom", "nightclub", "club", "other"].includes(kind)) {
     where.push("kind = ?");

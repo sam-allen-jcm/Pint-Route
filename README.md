@@ -359,6 +359,12 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   bar shows under both filters ("Pub & Bar"). The Google check fills it from *specific* Google types
   (`googleExtraKinds` in `venueParse.ts`; a plain "bar" tag is ignored because Google puts it on nearly
   every pub); admins can tick them in the editor.
+- **Keeping it current:** an hourly Cron Trigger (`"triggers"` in `wrangler.jsonc`) re-imports the
+  council area whose FSA data is oldest, once it's over 30 days old (`venueUpkeep.ts`). New venues
+  from re-imports aren't listed until approved (Admin → Pubs → "New, not checked yet") or the area is
+  Google-checked again. Renames/takeovers (a venue closed + a new FSA record at the same postcode or
+  within 40 m) are listed in Admin → Imports to **Merge** or dismiss. Pub pages have a
+  **"Closed or changed? Tell us"** link; reports appear in Admin → Pubs (Fixed / Dismiss / Mark closed).
 - **Renaming:** changing a venue's name or town gives it a new address (`/v/new-name-town`); the old
   one redirects (`venue_slug_redirects`), so shared links keep working.
 - **Admin edits:** admins see a panel on each pub page to edit its name, type, address, town,
@@ -468,6 +474,9 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 | `GET /api/crawls/:slug/route?stops=1,2,3&meet=0` | – | Walking route through the given stop ids in that order (defaults to the saved order): per-leg time, distance and polyline. Starts at the meeting point unless `meet=0` |
 | `POST /api/crawls/:slug/stops` | edit | Add a stop `{ placeId }` |
 | `POST /api/events` | – | `{ event }` anonymous count for browser-only actions (allow-listed) |
+| `POST /api/venues/:slug/report` | – | `{ reason: closed\|renamed\|wrong_details\|not_a_pub\|other, details? }` "Closed or changed?" |
+| `GET /api/admin/venue-reports?status=` / `POST /api/admin/venue-reports/:id` | admin | List / resolve `{ outcome: dismissed\|fixed\|closed }` |
+| `GET /api/admin/venues/merges` / `POST /api/admin/venues/merges/:id` | admin | Possible renames/takeovers / `{ action: merge\|dismiss }` |
 | `POST /api/crawls/:slug/report` | – | `{ reason, details? }` files a report (rate-limited; reporter recorded if logged in) |
 | `GET /api/admin/overview` | admin | Dashboard counts, alerts, recent activity (also deletes old reports/audit rows) |
 | `GET /api/admin/audit?page=` | admin | Admin activity log |

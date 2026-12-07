@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import type { DiscoveryBox, FsaAuthority, GoogleCandidate } from "../../shared/types";
+import type { DiscoveryBox, FsaAuthority, GoogleCandidate, MergeCandidate } from "../../shared/types";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import { AdminLayout } from "../components/AdminLayout";
@@ -30,6 +30,7 @@ export function AdminVenuesPage() {
   const [runningAll, setRunningAll] = useState(false);
   const [findsFor, setFindsFor] = useState<FsaAuthority | null>(null);
   const stopRef = useRef(false);
+  const [mergeVersion, setMergeVersion] = useState(0);
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -56,8 +57,10 @@ export function AdminVenuesPage() {
     try {
       const r = await api.importAuthority(a.id);
       note(
-        `${r.name}: ${r.total} FSA records (${r.added} new, ${r.updated} updated${r.closed ? `, ${r.closed} gone` : ""})`,
+        `${r.name}: ${r.total} FSA records (${r.added} new, ${r.updated} updated${r.closed ? `, ${r.closed} gone` : ""})` +
+          (r.possibleMerges ? `; ${r.possibleMerges} possible rename(s) or takeover(s) to check above` : ""),
       );
+      if (r.possibleMerges) setMergeVersion((v) => v + 1);
       patch(a.id, { importedAt: new Date().toISOString(), venueCount: r.total });
       return true;
     } catch (err) {
@@ -146,7 +149,13 @@ export function AdminVenuesPage() {
           <strong>{checked.length}</strong> checked with Google · <strong>{totalVenues.toLocaleString()}</strong> FSA
           records
         </p>
+        <p className="small muted">
+          Areas are re-imported from the Food Standards Agency automatically every 30 days. New venues found then aren't
+          listed until you approve them (Pubs → "New, not checked yet") or run the area's Google check again.
+        </p>
       </header>
+
+      <MergeCandidates key={mergeVersion} />
 
       <div className="public-actions">
         <button
@@ -227,6 +236,79 @@ export function AdminVenuesPage() {
 }
 
 /** Google finds with no FSA record: add them (typing the name and postcode) or dismiss them. */
+/** Possible renames or takeovers: a venue closed and a new FSA record appeared at the same place. */
+function MergeCandidates() {
+  const [merges, setMerges] = useState<MergeCandidate[] | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .adminMerges()
+      .then(setMerges)
+      .catch((err: Error) => setError(err.message));
+  }, []);
+
+  async function act(m: MergeCandidate, action: "merge" | "dismiss") {
+    setBusy(m.id);
+    setError(null);
+    try {
+      await api.adminResolveMerge(m.id, action);
+      // Merging removes the new record, so drop any other pairs that used it or the old one.
+      setMerges(
+        (list) =>
+          list?.filter(
+            (x) => x.id !== m.id && (action === "dismiss" || (x.new.slug !== m.new.slug && x.old.slug !== m.old.slug)),
+          ) ?? null,
+      );
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!merges?.length && !error) return null;
+  return (
+    <section className="card stats-card">
+      <h2 className="stats-h2">Possible renames or takeovers</h2>
+      <p className="muted small">
+        A venue has gone from the Food Standards Agency's register and a new one has appeared at the same place. If it's
+        the same pub under a new name or owner, <strong>Merge</strong> keeps the old listing (its Google link, photos,
+        types and crawl history) with the new name and details, and the old web address keeps working.
+      </p>
+      {error && <p className="error small">{error}</p>}
+      <ul className="admin-list">
+        {(merges ?? []).map((m) => (
+          <li key={m.id} className="admin-report">
+            <div className="merge-pair">
+              <span>
+                <span className="small muted">Closed: </span>
+                <Link to={`/v/${m.old.slug}`}>{m.old.name}</Link>
+                <span className="small muted"> · {m.old.address}</span>
+              </span>
+              <span>
+                <span className="small muted">New: </span>
+                <Link to={`/v/${m.new.slug}`}>{m.new.name}</Link>
+                <span className="small muted"> · {m.new.address}</span>
+              </span>
+              {m.distance !== null && <span className="small muted">{m.distance} m apart</span>}
+            </div>
+            <div className="admin-actions">
+              <button className="btn btn-small btn-primary" onClick={() => act(m, "merge")} disabled={busy === m.id}>
+                Merge
+              </button>
+              <button className="btn btn-small btn-ghost" onClick={() => act(m, "dismiss")} disabled={busy === m.id}>
+                Different places
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function GoogleFinds({
   area,
   onClose,

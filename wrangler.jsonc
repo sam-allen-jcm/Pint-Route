@@ -23,6 +23,9 @@
     "run_worker_first": ["/api/*", "/c/*", "/media/*"]
   },
 
+  // Hourly upkeep: re-imports one council area whose FSA data is over 30 days old (src/worker/venueUpkeep.ts).
+  "triggers": { "crons": ["23 * * * *"] },
+
   // Our own venue photos (uploaded by admins), served by the Worker at /media/*.
   "r2_buckets": [
     {

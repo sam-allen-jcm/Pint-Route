@@ -126,7 +126,7 @@ export async function changeEmail(
 /** GET /api/me/export: everything we hold about the account, as JSON. */
 export async function exportData(request: Request, env: Env): Promise<Response> {
   const user = await requireUser(request, env);
-  const [account, crawls, stops, ratings, reports] = await env.DB.batch([
+  const [account, crawls, stops, ratings, reports, venueReports] = await env.DB.batch([
     env.DB.prepare(
       `SELECT email, display_name, username, created_at, email_verified_at, terms_version, terms_accepted_at,
               role, suspended_at, totp_enabled_at AS two_step_login_since
@@ -149,6 +149,10 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
       `SELECT crawl_slug, crawl_name, reason, details, status, outcome, created_at
        FROM reports WHERE reporter_id = ? ORDER BY created_at`,
     ).bind(user.id),
+    env.DB.prepare(
+      `SELECT venue_slug, venue_name, reason, details, status, outcome, created_at
+       FROM venue_reports WHERE reporter_id = ? ORDER BY created_at`,
+    ).bind(user.id),
   ]);
   const stopsBySlug = new Map<string, unknown[]>();
   for (const s of stops.results as { slug: string }[]) {
@@ -162,6 +166,7 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
     crawls: (crawls.results as { slug: string }[]).map((c) => ({ ...c, stops: stopsBySlug.get(c.slug) ?? [] })),
     ratingsGiven: ratings.results,
     reportsMade: reports.results,
+    pubReportsMade: venueReports.results,
   };
   return new Response(JSON.stringify(data, null, 2), {
     headers: {
@@ -197,6 +202,7 @@ export async function deleteUserData(env: Env, userId: number): Promise<void> {
     env.DB.prepare(`DELETE FROM ratings WHERE user_id = ? OR crawl_id IN (${mine})`).bind(userId, userId),
     env.DB.prepare(`UPDATE reports SET crawl_id = NULL WHERE crawl_id IN (${mine})`).bind(userId),
     env.DB.prepare("UPDATE reports SET reporter_id = NULL WHERE reporter_id = ?").bind(userId),
+    env.DB.prepare("UPDATE venue_reports SET reporter_id = NULL WHERE reporter_id = ?").bind(userId),
     env.DB.prepare(`DELETE FROM stops WHERE crawl_id IN (${mine})`).bind(userId),
     env.DB.prepare("DELETE FROM crawls WHERE owner_id = ?").bind(userId),
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?").bind(userId),

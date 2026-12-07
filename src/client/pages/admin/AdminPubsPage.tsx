@@ -1,6 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { AdminVenueRow, FsaAuthority, VenueDetails } from "../../../shared/types";
+import {
+  VENUE_REPORT_REASONS,
+  type AdminVenueRow,
+  type FsaAuthority,
+  type VenueDetails,
+  type VenueReport,
+} from "../../../shared/types";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { AdminLayout, MoreButton } from "../../components/AdminLayout";
@@ -11,6 +17,7 @@ const STATUSES = [
   { value: "all", label: "All" },
   { value: "listed", label: "Listed" },
   { value: "unlisted", label: "Not listed" },
+  { value: "new", label: "New, not checked yet" },
   { value: "hidden", label: "Hidden" },
   { value: "edited", label: "Edited by hand" },
   { value: "closed", label: "Closed" },
@@ -156,6 +163,7 @@ export function AdminPubsPage() {
         </>
       }
     >
+      {isAdmin && <VenueReports onChanged={() => load(0)} />}
       <div className="admin-filters">
         <form onSubmit={search} className="admin-search">
           <input
@@ -275,6 +283,85 @@ export function AdminPubsPage() {
       </div>
       <MoreButton next={next} busy={busy} onMore={() => next !== null && load(next)} />
     </AdminLayout>
+  );
+}
+
+/** "Closed or changed?" reports from pub pages. */
+function VenueReports({ onChanged }: { onChanged: () => void }) {
+  const [reports, setReports] = useState<VenueReport[] | null>(null);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api
+      .adminVenueReports("open")
+      .then(setReports)
+      .catch((err: Error) => setError(err.message));
+  }, []);
+
+  async function resolve(r: VenueReport, outcome: "dismissed" | "fixed" | "closed") {
+    if (outcome === "closed" && !confirm(`Mark ${r.venueName} as closed? It leaves the directory.`)) return;
+    setBusy(r.id);
+    try {
+      await api.adminResolveVenueReport(r.id, outcome);
+      // Every open report about that venue is resolved together.
+      setReports((list) => list?.filter((x) => x.venueSlug !== r.venueSlug) ?? null);
+      if (outcome === "closed") onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!reports?.length && !error) return null;
+  return (
+    <section className="card stats-card">
+      <h2 className="stats-h2">Reports from visitors</h2>
+      <p className="muted small">
+        From "Closed or changed?" on pub pages. Open the pub to fix its details (then press Fixed), or mark it closed.
+      </p>
+      {error && <p className="error small">{error}</p>}
+      <ul className="admin-list">
+        {(reports ?? []).map((r) => (
+          <li key={r.id} className="admin-report">
+            <div>
+              <Link to={`/v/${r.venueSlug}`}>{r.venueName}</Link>
+              {r.venueStatus && r.venueStatus !== "active" && <span className="badge">{r.venueStatus}</span>}
+            </div>
+            <div className="small">
+              <strong>{VENUE_REPORT_REASONS[r.reason] ?? r.reason}</strong>
+              {r.details && <> · “{r.details}”</>}
+            </div>
+            <div className="small muted">
+              {r.reporter ? `@${r.reporter}` : "Someone not logged in"} ·{" "}
+              {new Date(r.createdAt).toLocaleDateString("en-GB")}
+            </div>
+            <div className="admin-actions">
+              <button className="btn btn-small btn-ghost" onClick={() => resolve(r, "fixed")} disabled={busy === r.id}>
+                Fixed
+              </button>
+              <button
+                className="btn btn-small btn-ghost"
+                onClick={() => resolve(r, "dismissed")}
+                disabled={busy === r.id}
+              >
+                Dismiss
+              </button>
+              {r.venueStatus === "active" && (
+                <button
+                  className="btn btn-small btn-danger"
+                  onClick={() => resolve(r, "closed")}
+                  disabled={busy === r.id}
+                >
+                  Mark closed
+                </button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

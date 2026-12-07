@@ -57,14 +57,14 @@ export function PrivacyPage() {
           </tr>
           <tr>
             <td>
-              <strong>Reports</strong>: if you report a crawl, the crawl, the reason you pick, any details you write
-              and, if you're logged in, your account
+              <strong>Reports</strong>: if you report a crawl, or tell us a pub has closed or changed, the crawl or pub,
+              the reason you pick, any details you write and, if you're logged in, your account
             </td>
             <td>
-              To review the report and act on it, and to spot misuse of the report button. We don't tell the crawl's
-              creator who reported it
+              To review the report and act on it (for example, updating or removing a pub listing), and to spot misuse
+              of the report button. We don't tell the crawl's creator, or the pub, who reported it
             </td>
-            <td>Legitimate interests (keeping {service} safe and lawful)</td>
+            <td>Legitimate interests (keeping {service} safe, lawful and accurate)</td>
           </tr>
           <tr>
             <td>

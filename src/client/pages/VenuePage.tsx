@@ -9,6 +9,7 @@ import { TopNav } from "../components/TopNav";
 import { VenueAdminPanel } from "../components/VenueAdminPanel";
 import { VenueMap } from "../components/VenueMap";
 import { VenueGallery } from "../components/VenueGallery";
+import { VenueReportButton } from "../components/ReportSheet";
 import { areaSlug, hygieneLabel, kindsLabel } from "../venues";
 import { NotFound } from "./NotFound";
 
@@ -250,6 +251,9 @@ export function VenuePage() {
           Open Government Licence v3.0
         </a>
         .{loaded && " Opening hours from Google Maps."} Details can change, so check with the venue.
+      </p>
+      <p className="center-text">
+        <VenueReportButton slug={venue.slug} className="small-link" />
       </p>
 
       {adding && venue.placeId && (

@@ -933,6 +933,8 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
 - [x] **Community**: public crawls, usernames, 1–5 star ratings, copy a crawl (done)
 - [ ] **Public profile pages** (`/u/<username>` listing someone's public crawls)
 - [x] **Moderation tools**: reports, unpublish/delete, rename usernames (done: admin dashboard)
+- [x] **Directory upkeep** (7 Dec): automatic 30-day FSA re-imports (hourly cron, one area per run),
+      rename/takeover detection with one-tap merge, "Closed or changed?" reports on pub pages
 - [x] **Google cost cuts** (7 Dec): pub pages make no Google call until "Opening times" is tapped;
       crawls fetch hours only with a date set or on "Check opening times"; free ID check when adding
       stops; Google calls counted by type in Stats. Next: venue-based crawls, MapLibre + Protomaps

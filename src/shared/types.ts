@@ -470,3 +470,35 @@ export const REPORT_REASONS: Record<string, string> = {
   wrong_info: "Wrong or misleading",
   other: "Something else",
 };
+
+/** "Closed or changed?" on a pub page. */
+export const VENUE_REPORT_REASONS: Record<string, string> = {
+  closed: "It's closed down",
+  renamed: "It has a new name or owner",
+  wrong_details: "Address or details are wrong",
+  not_a_pub: "It isn't a pub or bar",
+  other: "Something else",
+};
+
+export interface VenueReport {
+  id: number;
+  venueSlug: string;
+  venueName: string;
+  /** active | closed | hidden, or null if the venue has since been removed. */
+  venueStatus: string | null;
+  reason: string;
+  details: string | null;
+  reporter: string | null;
+  outcome: string | null;
+  createdAt: string;
+  resolvedAt: string | null;
+}
+
+/** A venue that closed and a new FSA record at the same place: maybe a rename or takeover. */
+export interface MergeCandidate {
+  id: number;
+  /** Metres apart, when both have a location. */
+  distance: number | null;
+  old: { slug: string; name: string; address: string; status: string; since: string };
+  new: { slug: string; name: string; address: string; status: string; since: string };
+}

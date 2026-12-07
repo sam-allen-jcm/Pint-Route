@@ -1,22 +1,55 @@
 import { useState, type FormEvent } from "react";
-import { REPORT_REASONS } from "../../shared/types";
+import { REPORT_REASONS, VENUE_REPORT_REASONS } from "../../shared/types";
 import { api } from "../api";
 import { LEGAL } from "../legal/config";
 
+interface Target {
+  title: string;
+  question: string;
+  reasons: Record<string, string>;
+  thanks: string;
+  send: (reason: string, details: string) => Promise<unknown>;
+}
+
+const crawlTarget = (slug: string): Target => ({
+  title: "Report this crawl",
+  question: "What's wrong with it?",
+  reasons: REPORT_REASONS,
+  thanks: "Thanks. We'll take a look and remove it if it breaks our Terms.",
+  send: (reason, details) => api.reportCrawl(slug, reason, details),
+});
+
+const venueTarget = (slug: string): Target => ({
+  title: "Closed or changed?",
+  question: "What's changed?",
+  reasons: VENUE_REPORT_REASONS,
+  thanks: "Thanks for letting us know. We'll check and update the listing.",
+  send: (reason, details) => api.reportVenue(slug, reason, details),
+});
+
 /** A "Report" link that opens a short form. Reports go to the admin dashboard. */
 export function ReportButton({ slug, className }: { slug: string; className: string }) {
+  return <ReportLink target={crawlTarget(slug)} label="Report" className={className} />;
+}
+
+/** "Closed or changed?" on a pub page. */
+export function VenueReportButton({ slug, className }: { slug: string; className: string }) {
+  return <ReportLink target={venueTarget(slug)} label="Closed or changed? Tell us" className={className} />;
+}
+
+function ReportLink({ target, label, className }: { target: Target; label: string; className: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className={`text-btn ${className}`} onClick={() => setOpen(true)}>
-        Report
+        {label}
       </button>
-      {open && <ReportSheet slug={slug} onClose={() => setOpen(false)} />}
+      {open && <ReportSheet target={target} onClose={() => setOpen(false)} />}
     </>
   );
 }
 
-function ReportSheet({ slug, onClose }: { slug: string; onClose: () => void }) {
+function ReportSheet({ target, onClose }: { target: Target; onClose: () => void }) {
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,7 +61,7 @@ function ReportSheet({ slug, onClose }: { slug: string; onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      await api.reportCrawl(slug, reason, details.trim());
+      await target.send(reason, details.trim());
       setSent(true);
     } catch (err) {
       setError((err as Error).message);
@@ -43,14 +76,14 @@ function ReportSheet({ slug, onClose }: { slug: string; onClose: () => void }) {
         className="sheet"
         role="dialog"
         aria-modal="true"
-        aria-label="Report this crawl"
+        aria-label={target.title}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sheet-handle" aria-hidden />
-        <h2>Report this crawl</h2>
+        <h2>{target.title}</h2>
         {sent ? (
           <div className="stack">
-            <p>Thanks. We'll take a look and remove it if it breaks our Terms.</p>
+            <p>{target.thanks}</p>
             <button className="btn btn-primary btn-block" onClick={onClose}>
               Done
             </button>
@@ -58,8 +91,8 @@ function ReportSheet({ slug, onClose }: { slug: string; onClose: () => void }) {
         ) : (
           <form onSubmit={submit} className="stack" noValidate>
             <fieldset className="report-reasons">
-              <legend className="small muted">What's wrong with it?</legend>
-              {Object.entries(REPORT_REASONS).map(([value, label]) => (
+              <legend className="small muted">{target.question}</legend>
+              {Object.entries(target.reasons).map(([value, label]) => (
                 <label key={value} className="check">
                   <input
                     type="radio"

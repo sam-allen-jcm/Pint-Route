@@ -21,6 +21,8 @@ import type {
   VenueMapResult,
   VenueSearchResult,
   VenuePhoto,
+  VenueReport,
+  MergeCandidate,
   CrawlSummary,
   CreatedCrawl,
   LatLng,
@@ -109,6 +111,30 @@ export const api = {
   },
   twoFactorDisable(password: string, code: string) {
     return request<{ ok: true }>("/api/me/2fa/disable", { method: "POST", body: JSON.stringify({ password, code }) });
+  },
+  reportVenue(slug: string, reason: string, details: string) {
+    return request<{ ok: true }>(`/api/venues/${slug}/report`, {
+      method: "POST",
+      body: JSON.stringify({ reason, details }),
+    });
+  },
+  adminVenueReports(status: "open" | "resolved") {
+    return request<{ reports: VenueReport[] }>(`/api/admin/venue-reports?status=${status}`).then((r) => r.reports);
+  },
+  adminResolveVenueReport(id: number, outcome: "dismissed" | "fixed" | "closed") {
+    return request<{ ok: true }>(`/api/admin/venue-reports/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ outcome }),
+    });
+  },
+  adminMerges() {
+    return request<{ merges: MergeCandidate[] }>("/api/admin/venues/merges").then((r) => r.merges);
+  },
+  adminResolveMerge(id: number, action: "merge" | "dismiss") {
+    return request<{ slug: string | null }>(`/api/admin/venues/merges/${id}`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    });
   },
   reportCrawl(slug: string, reason: string, details: string) {
     return request<{ ok: true }>(`/api/crawls/${slug}/report`, {
@@ -298,10 +324,15 @@ export const api = {
     return request<{ ok: true }>(`/api/admin/venues/candidates/${placeId}`, { method: "DELETE" });
   },
   importAuthority(authorityId: number) {
-    return request<{ name: string; fetched: number; added: number; updated: number; closed: number; total: number }>(
-      "/api/admin/venues/import",
-      { method: "POST", body: JSON.stringify({ authorityId }) },
-    );
+    return request<{
+      name: string;
+      fetched: number;
+      added: number;
+      updated: number;
+      closed: number;
+      total: number;
+      possibleMerges: number;
+    }>("/api/admin/venues/import", { method: "POST", body: JSON.stringify({ authorityId }) });
   },
   community(opts: { sort?: "top" | "new"; country?: string; q?: string; page?: number; limit?: number } = {}) {
     const params = new URLSearchParams();

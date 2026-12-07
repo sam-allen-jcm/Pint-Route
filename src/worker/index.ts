@@ -73,7 +73,6 @@ import {
   adminUpdateVenue,
   areaVenues,
   getVenue,
-  importAuthority,
   listAuthorities,
   listRegions,
   listTowns,
@@ -81,6 +80,15 @@ import {
   venuesInBounds,
 } from "./venues";
 import { crawlPage } from "./sharePreview";
+import {
+  createVenueReport,
+  listMergeCandidates,
+  listVenueReports,
+  refreshArea,
+  resolveMerge,
+  resolveVenueReport,
+  scheduledUpkeep,
+} from "./venueUpkeep";
 import { coversForPlaces, deletePhoto, makeCover, servePhoto, uploadPhoto } from "./photos";
 import { CLIENT_EVENTS, recordUsage } from "./usage";
 
@@ -284,6 +292,19 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     track("venue_area_viewed");
     return json(await areaVenues(env, m[1], url.searchParams), { headers: { "Cache-Control": "no-store" } });
   }
+  if ((m = path.match(/^\/api\/venues\/([a-z0-9-]{1,100})\/report$/)) && method === "POST") {
+    await createVenueReport(request, env, m[1], await readJson(request));
+    track("venue_reported");
+    return json({ ok: true }, { status: 201 });
+  }
+  if (path === "/api/admin/venues/merges" && method === "GET") {
+    await requireAdmin(request, env);
+    return json({ merges: await listMergeCandidates(env) });
+  }
+  if ((m = path.match(/^\/api\/admin\/venues\/merges\/(\d{1,12})$/)) && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    return json(await resolveMerge(env, admin, Number(m[1]), (await readJson(request)).action));
+  }
   if ((m = path.match(/^\/api\/venues\/([a-z0-9-]{1,100})$/)) && method === "GET") {
     track("venue_viewed");
     const viewer = await getUser(request, env);
@@ -372,7 +393,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   if (path === "/api/admin/venues/import" && method === "POST") {
     const admin = await requireAdmin(request, env);
     const body = await readJson(request);
-    const result = await importAuthority(env, Number(body.authorityId));
+    const result = await refreshArea(env, Number(body.authorityId));
     await audit(
       env,
       admin,
@@ -563,6 +584,10 @@ export default {
       return json({ error: "Something went wrong" }, { status: 500 });
     }
   },
+  // Hourly (wrangler.jsonc "triggers"): re-imports one area whose FSA data is over 30 days old.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(scheduledUpkeep(env));
+  },
 } satisfies ExportedHandler<Env>;
 
 /** The /api/admin/* dashboard endpoints (everything except the venue import tools and stats). */
@@ -600,6 +625,12 @@ async function adminRoute(
     return json({ ok: true });
   }
   if (path === "/api/admin/reports" && method === "GET") return json({ reports: await adminReports(env, params) });
+  if (path === "/api/admin/venue-reports" && method === "GET")
+    return json({ reports: await listVenueReports(env, params) });
+  if ((m = path.match(/^\/api\/admin\/venue-reports\/(\d{1,12})$/)) && method === "POST") {
+    await resolveVenueReport(env, admin, Number(m[1]), (await readJson(request)).outcome);
+    return json({ ok: true });
+  }
   if ((m = path.match(/^\/api\/admin\/reports\/(\d{1,12})$/)) && method === "POST") {
     await resolveReport(env, admin, Number(m[1]), (await readJson(request)).outcome);
     return json({ ok: true });
