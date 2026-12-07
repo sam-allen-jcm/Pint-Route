@@ -107,6 +107,16 @@ export function AdminVenuesPage() {
           (r.candidates ? `, ${r.candidates} Google finds to check` : ""),
       );
       patch(a.id, { discoveredAt: new Date().toISOString(), candidates: r.candidates });
+      if (r.candidates) {
+        // Many "finds" are pubs the FSA files as restaurants or hotels: look them up there.
+        setProgress(`${a.name}: matching Google finds with other FSA records…`);
+        const m = await matchAllFinds(a.id);
+        note(
+          `${a.name}: ${m.added + m.linked} Google finds matched to FSA records and listed; ${m.left} left to check by hand` +
+            (m.namesToCheck ? `; ${companyNames(m.namesToCheck)} to check (Pubs → "Added by matching")` : ""),
+        );
+        patch(a.id, { candidates: m.left });
+      }
       return true;
     } catch (err) {
       note(`${a.name}: Google check failed: ${(err as Error).message}`);
@@ -309,6 +319,31 @@ function MergeCandidates() {
   );
 }
 
+const companyNames = (n: number) => (n === 1 ? "1 has a company-style name" : `${n} have company-style names`);
+
+/** Runs the FSA match over every unchecked Google find in an area, a few at a time. */
+async function matchAllFinds(
+  authorityId: number,
+  onProgress?: (done: number, remaining: number) => void,
+): Promise<{ added: number; linked: number; left: number; namesToCheck: number }> {
+  let added = 0;
+  let namesToCheck = 0;
+  let linked = 0;
+  let unmatched = 0;
+  let done = 0;
+  for (let i = 0; i < 100; i++) {
+    const r = await api.matchCandidates(authorityId);
+    added += r.added;
+    namesToCheck += r.namesToCheck;
+    linked += r.linked;
+    unmatched += r.unmatched;
+    done += r.checked;
+    onProgress?.(done, r.remaining);
+    if (!r.remaining || !r.checked) break;
+  }
+  return { added, linked, left: unmatched, namesToCheck };
+}
+
 function GoogleFinds({
   area,
   onClose,
@@ -328,6 +363,26 @@ function GoogleFinds({
       .catch((err: Error) => setError(err.message));
   }, [area.id]);
 
+  const [matching, setMatching] = useState<string | null>(null);
+
+  async function match() {
+    setMatching("Starting…");
+    setError(null);
+    try {
+      const m = await matchAllFinds(area.id, (done, remaining) => setMatching(`Checked ${done}, ${remaining} to go…`));
+      setMatching(
+        `Done: ${m.added + m.linked} matched and listed.` +
+          (m.namesToCheck ? ` ${companyNames(m.namesToCheck)}: check in Pubs → "Added by matching".` : ""),
+      );
+      const list = await api.googleCandidates(area.id);
+      setFinds(list);
+      onChange(list.length);
+    } catch (err) {
+      setError((err as Error).message);
+      setMatching(null);
+    }
+  }
+
   const remove = (placeId: string) =>
     setFinds((list) => {
       const next = list?.filter((f) => f.placeId !== placeId) ?? null;
@@ -344,9 +399,21 @@ function GoogleFinds({
         </button>
       </div>
       <p className="muted small">
-        Google lists these as drinking places, but they have no Food Standards Agency record. Check each one: type its
-        name and postcode to add it (we can't copy Google's details into our database), or dismiss it.
+        Google lists these as drinking places, but they have no Food Standards Agency pub record. Many are pubs the FSA
+        files as restaurants or hotels: <strong>Match with FSA records</strong> finds and lists those automatically. For
+        the rest, type the name and postcode to add it (we can't copy Google's details into our database), or dismiss
+        it.
       </p>
+      <div className="public-actions">
+        <button
+          className="btn btn-primary btn-small"
+          onClick={match}
+          disabled={Boolean(matching) && !matching?.startsWith("Done")}
+        >
+          Match with FSA records
+        </button>
+        {matching && <span className="small muted">{matching}</span>}
+      </div>
       {error && <p className="error small">{error}</p>}
       {!finds ? (
         <p className="muted small">Loading…</p>

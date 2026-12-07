@@ -86,7 +86,7 @@ const POSTCODE_RE = /^[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}$/;
 
 // ---------- importing from the FSA ----------
 
-interface FsaEstablishment {
+export interface FsaEstablishment {
   FHRSID: number;
   BusinessName: string;
   AddressLine1?: string;
@@ -100,7 +100,7 @@ interface FsaEstablishment {
   geocode?: { longitude?: string | number | null; latitude?: string | number | null };
 }
 
-async function fsa<T>(env: Env, path: string): Promise<T> {
+export async function fsa<T>(env: Env, path: string): Promise<T> {
   const base = (env.FSA_API_BASE || FSA_DEFAULT_BASE).replace(/\/+$/, "");
   const res = await fetch(`${base}${path}`, { headers: { "x-api-version": "2", Accept: "application/json" } });
   if (!res.ok)
@@ -115,7 +115,7 @@ interface FsaAuthorityRecord {
 }
 
 /** Every council in the FSA's data, with its region (e.g. "South East", "Wales"). Cached for a day. */
-async function fsaAuthorityRecords(env: Env): Promise<FsaAuthorityRecord[]> {
+export async function fsaAuthorityRecords(env: Env): Promise<FsaAuthorityRecord[]> {
   try {
     return await cached(
       "fsa:authorities:v2",
@@ -130,7 +130,7 @@ async function fsaAuthorityRecords(env: Env): Promise<FsaAuthorityRecord[]> {
 }
 
 /** "Bristol, City of" → "Bristol"; used when an address names no town at all. */
-function councilAsTown(authority: string | null): string | null {
+export function councilAsTown(authority: string | null): string | null {
   if (!authority) return null;
   const cleaned = authority
     .replace(/,?\s*(City|County|Borough|District|Metropolitan Borough|Royal Borough) of$/i, "")
@@ -173,6 +173,31 @@ function num(v: string | number | null | undefined): number | null {
   return Number.isFinite(n) && n !== 0 ? n : null;
 }
 
+/** Cleans one FSA record into our venue fields (name rescued from company names, town, village…). */
+export function fsaRecordToVenue(e: FsaEstablishment, authorityName: string | null, councilNames: Set<string>) {
+  const authority = e.LocalAuthorityName?.trim() || authorityName || null;
+  const { postcode, outcode } = normalisePostcode(e.PostCode);
+  const lines = [e.AddressLine1, e.AddressLine2, e.AddressLine3, e.AddressLine4]
+    .map((l) => (l ?? "").trim())
+    .filter((l) => l && l.toUpperCase().replace(/\s/g, "") !== (postcode ?? "").replace(/\s/g, ""));
+  const parsed = parseVenue({ businessName: e.BusinessName, lines, authority, authorities: councilNames });
+  return {
+    fsaId: e.FHRSID,
+    name: parsed.name,
+    kind: parsed.kind,
+    address: parsed.address,
+    town: parsed.town,
+    locality: parsed.locality,
+    postcode,
+    outcode,
+    authority,
+    lat: num(e.geocode?.latitude),
+    lng: num(e.geocode?.longitude),
+    rating: e.RatingValue?.trim() || null,
+    ratingDate: e.RatingDate ? e.RatingDate.slice(0, 10) : null,
+  };
+}
+
 /** Admin: imports (or refreshes) every pub/bar/club in one council area. */
 export async function importAuthority(
   env: Env,
@@ -208,30 +233,7 @@ export async function importAuthority(
 
   const rows = establishments
     .filter((e) => e.FHRSID && e.BusinessName?.trim())
-    .map((e) => {
-      const authority = e.LocalAuthorityName?.trim() || authorityName || null;
-      const { postcode, outcode } = normalisePostcode(e.PostCode);
-      const lines = [e.AddressLine1, e.AddressLine2, e.AddressLine3, e.AddressLine4]
-        .map((l) => (l ?? "").trim())
-        .filter((l) => l && l.toUpperCase().replace(/\s/g, "") !== (postcode ?? "").replace(/\s/g, ""));
-      const parsed = parseVenue({ businessName: e.BusinessName, lines, authority, authorities: councilNames });
-      return {
-        fsaId: e.FHRSID,
-        name: parsed.name,
-        kind: parsed.kind,
-        address: parsed.address,
-        town: parsed.town,
-        locality: parsed.locality,
-        postcode,
-        outcode,
-        authority,
-        lat: num(e.geocode?.latitude),
-        lng: num(e.geocode?.longitude),
-        rating: e.RatingValue?.trim() || null,
-        ratingDate: e.RatingDate ? e.RatingDate.slice(0, 10) : null,
-        slug: known.get(e.FHRSID)?.slug ?? "",
-      };
-    });
+    .map((e) => ({ ...fsaRecordToVenue(e, authorityName, councilNames), slug: known.get(e.FHRSID)?.slug ?? "" }));
 
   // No town in the address: use the commonest town in the same postcode district, else the council.
   const townsByOutcode = new Map<string, Map<string, number>>();

@@ -140,7 +140,7 @@ export async function discoverCell(
       await env.DB.prepare(
         `INSERT INTO google_candidates (place_id, authority_id, lat, lng, kind, found_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT (place_id) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, kind = excluded.kind,
-           found_at = excluded.found_at`,
+           found_at = excluded.found_at, fsa_checked_at = NULL`,
       )
         .bind(p.id, authorityId, where.lat, where.lng, kind, now)
         .run();

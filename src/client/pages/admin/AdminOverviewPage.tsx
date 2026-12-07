@@ -15,6 +15,7 @@ const ACTION_LABELS: Record<string, string> = {
   "venue.bulk_show": "Showed pubs",
   "area.import": "Imported area",
   "area.auto_import": "Re-imported area automatically",
+  "area.fsa_match": "Matched Google finds to FSA records",
   "area.auto_import_failed": "Automatic re-import failed",
   "venue.merge": "Merged rename/takeover",
   "venue.merge_dismiss": "Not a rename/takeover",

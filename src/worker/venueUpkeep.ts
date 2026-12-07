@@ -6,6 +6,7 @@ import { VENUE_REPORT_REASONS } from "../shared/types";
 import { getUser, rateLimit } from "./auth";
 import type { Env } from "./env";
 import { HttpError } from "./http";
+import { refreshMatchedVenues } from "./venueMatch";
 import { forgetPlaceLists, importAuthority, metres, slugify } from "./venues";
 
 /** How far apart a closed venue and a new record can be to look like the same place. */
@@ -20,6 +21,8 @@ export async function refreshArea(env: Env, authorityId: number): Promise<Import
   const started = new Date().toISOString();
   const result = await importAuthority(env, authorityId);
   const possibleMerges = await findMergeCandidates(env, authorityId, started);
+  // Pubs we found in the FSA's other categories aren't in that import: refresh them one by one.
+  await refreshMatchedVenues(env, authorityId);
   return { ...result, possibleMerges };
 }
 

@@ -222,6 +222,7 @@ export async function adminVenues(
   else if (status === "closed") where.push("status = 'closed'");
   else if (status === "edited") where.push("admin_locked = 1");
   else if (status === "new") where.push("status = 'active' AND verified IS NULL");
+  else if (status === "matched") where.push("source = 'fsa_match'");
   const kind = params.get("kind");
   if (kind && ["pub", "bar", "taproom", "nightclub", "club", "other"].includes(kind)) {
     where.push("kind = ?");

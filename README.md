@@ -359,6 +359,12 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   bar shows under both filters ("Pub & Bar"). The Google check fills it from *specific* Google types
   (`googleExtraKinds` in `venueParse.ts`; a plain "bar" tag is ignored because Google puts it on nearly
   every pub); admins can tick them in the editor.
+- **Pubs the FSA files elsewhere:** many pubs are registered as "Restaurant/Cafe/Canteen" or
+  "Hotel/B&B", so the pub-category import misses them and the Google check lists them as Google
+  finds. After each Google check (or "Match with FSA records" in the finds panel), each find is
+  looked up in all FSA categories within ~160 m (`venueMatch.ts`); a matching name is added from the
+  FSA's data with `source = 'fsa_match'`. Company-style FSA names (Ltd, Company…) are flagged:
+  Admin → Pubs → "Added by matching". Only unmatched finds are left to add by hand.
 - **Keeping it current:** an hourly Cron Trigger (`"triggers"` in `wrangler.jsonc`) re-imports the
   council area whose FSA data is oldest, once it's over 30 days old (`venueUpkeep.ts`). New venues
   from re-imports aren't listed until approved (Admin → Pubs → "New, not checked yet") or the area is
@@ -476,6 +482,7 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 | `POST /api/events` | – | `{ event }` anonymous count for browser-only actions (allow-listed) |
 | `POST /api/venues/:slug/report` | – | `{ reason: closed\|renamed\|wrong_details\|not_a_pub\|other, details? }` "Closed or changed?" |
 | `GET /api/admin/venue-reports?status=` / `POST /api/admin/venue-reports/:id` | admin | List / resolve `{ outcome: dismissed\|fixed\|closed }` |
+| `POST /api/admin/venues/candidates/match` | admin | `{ authorityId }` looks the next 12 Google finds up in all FSA categories; call until `remaining` is 0 |
 | `GET /api/admin/venues/merges` / `POST /api/admin/venues/merges/:id` | admin | Possible renames/takeovers / `{ action: merge\|dismiss }` |
 | `POST /api/crawls/:slug/report` | – | `{ reason, details? }` files a report (rate-limited; reporter recorded if logged in) |
 | `GET /api/admin/overview` | admin | Dashboard counts, alerts, recent activity (also deletes old reports/audit rows) |

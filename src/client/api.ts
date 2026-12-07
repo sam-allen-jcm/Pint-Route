@@ -309,6 +309,17 @@ export const api = {
       body: JSON.stringify({ authorityId, startedAt }),
     });
   },
+  /** Looks the next few Google finds up in the FSA's other categories; call until remaining is 0. */
+  matchCandidates(authorityId: number) {
+    return request<{
+      checked: number;
+      added: number;
+      namesToCheck: number;
+      linked: number;
+      unmatched: number;
+      remaining: number;
+    }>("/api/admin/venues/candidates/match", { method: "POST", body: JSON.stringify({ authorityId }) });
+  },
   googleCandidates(authorityId: number) {
     return request<{ candidates: GoogleCandidate[] }>(`/api/admin/venues/candidates?authorityId=${authorityId}`).then(
       (r) => r.candidates,

@@ -80,6 +80,7 @@ import {
   venuesInBounds,
 } from "./venues";
 import { crawlPage } from "./sharePreview";
+import { matchCandidates } from "./venueMatch";
 import {
   createVenueReport,
   listMergeCandidates,
@@ -365,6 +366,15 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     );
     track("venues_discovered");
     return json(result);
+  }
+  if (path === "/api/admin/venues/candidates/match" && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    const authorityId = Number((await readJson(request)).authorityId);
+    if (!Number.isInteger(authorityId) || authorityId <= 0) throw new HttpError(400, "Invalid council area");
+    const r = await matchCandidates(env, authorityId);
+    if (r.added || r.linked)
+      await audit(env, admin, "area.fsa_match", "area", authorityId, { added: r.added, linked: r.linked });
+    return json(r);
   }
   if (path === "/api/admin/venues/candidates" && method === "GET") {
     await requireAdmin(request, env);

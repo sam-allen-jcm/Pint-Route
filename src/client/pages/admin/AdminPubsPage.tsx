@@ -18,6 +18,7 @@ const STATUSES = [
   { value: "listed", label: "Listed" },
   { value: "unlisted", label: "Not listed" },
   { value: "new", label: "New, not checked yet" },
+  { value: "matched", label: "Added by matching (check names)" },
   { value: "hidden", label: "Hidden" },
   { value: "edited", label: "Edited by hand" },
   { value: "closed", label: "Closed" },
