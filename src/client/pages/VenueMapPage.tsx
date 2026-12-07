@@ -122,8 +122,7 @@ function PubMap({ kind, fitTo }: { kind: string; fitTo: Bounds | null }) {
     const onClick = () => setSelected(null);
     map.on("moveend", onMove);
     map.on("click", onClick);
-    if (map.loaded()) onMove();
-    else map.once("load", onMove);
+    onMove(); // the map has loaded by the time we get it
     return () => {
       map.off("moveend", onMove);
       map.off("click", onClick);

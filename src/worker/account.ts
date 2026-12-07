@@ -133,12 +133,16 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
        FROM users WHERE id = ?`,
     ).bind(user.id),
     env.DB.prepare(
-      `SELECT slug, name, country_code, area_place_id, meet_place_id, starts_at, minutes_per_stop,
+      `SELECT slug, name, country_code, area_place_id, meet_place_id,
+              (SELECT v.slug FROM venues v WHERE v.id = crawls.meet_venue_id) AS meet_pub,
+              meet_name AS meet_pin_name, meet_lat AS meet_pin_lat, meet_lng AS meet_pin_lng,
+              starts_at, minutes_per_stop,
               is_public, published_at, copy_count, shared_views, created_at, updated_at
        FROM crawls WHERE owner_id = ? ORDER BY created_at`,
     ).bind(user.id),
     env.DB.prepare(
-      `SELECT c.slug, s.place_id, s.position, s.visited_on, s.note, s.created_at
+      `SELECT c.slug, s.place_id, (SELECT v.slug FROM venues v WHERE v.id = s.venue_id) AS pub,
+              s.position, s.visited_on, s.note, s.created_at
        FROM stops s JOIN crawls c ON c.id = s.crawl_id WHERE c.owner_id = ? ORDER BY c.id, s.position`,
     ).bind(user.id),
     env.DB.prepare(
@@ -161,7 +165,9 @@ export async function exportData(request: Request, env: Env): Promise<Response> 
   }
   const data = {
     exportedAt: new Date().toISOString(),
-    note: "Pubs and places are stored as Google Place IDs. Look one up at https://www.google.com/maps/place/?q=place_id:<id>",
+    note:
+      "Pubs from our directory are listed by their address on Pint Route (https://pintroute.com/v/<pub>). " +
+      "Other places are stored as Google Place IDs: look one up at https://www.google.com/maps/place/?q=place_id:<id>",
     account: account.results[0] ?? null,
     crawls: (crawls.results as { slug: string }[]).map((c) => ({ ...c, stops: stopsBySlug.get(c.slug) ?? [] })),
     ratingsGiven: ratings.results,

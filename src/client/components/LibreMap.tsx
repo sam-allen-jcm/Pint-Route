@@ -1,6 +1,6 @@
 // Maps drawn with MapLibre (open source), using OpenStreetMap map images from OpenFreeMap.
-// Used where everything on the map is our own data (pub pages, the pub map). Crawl maps still
-// use Google Maps, because they show Google places, which Google's terms only allow on its maps.
+// Used where everything on the map is our own data (pub pages, the pub map, crawls made of our
+// pubs). Crawls with any Google place use Google Maps, which Google's terms require.
 
 import { useEffect, useRef, useState } from "react";
 import {
@@ -24,11 +24,16 @@ setWorkerUrl(mapWorkerUrl);
 
 /**
  * Creates a MapLibre map in `container` once (after its Pint Route style has loaded), and removes
- * it when the component goes away. The look lives in ../mapStyle.ts.
+ * it when the component goes away. Returns null until the map has loaded. The look lives in ../mapStyle.ts.
  */
 export function useLibreMap(
   container: React.RefObject<HTMLDivElement | null>,
-  options: { center: LatLng; zoom: number; cooperative?: boolean },
+  options: {
+    center: LatLng;
+    zoom: number;
+    cooperative?: boolean;
+    /** Extra credit (HTML) for the ⓘ button. */ attribution?: string;
+  },
 ): MapLibreMap | null {
   const [map, setMap] = useState<MapLibreMap | null>(null);
   useEffect(() => {
@@ -47,17 +52,21 @@ export function useLibreMap(
           zoom: options.zoom,
           // On phones, one finger scrolls the page and two move the map (for small maps inside a page).
           cooperativeGestures: options.cooperative ?? false,
-          attributionControl: { compact: true },
+          attributionControl: {
+            compact: true,
+            ...(options.attribution ? { customAttribution: options.attribution } : {}),
+          },
           dragRotate: false,
           pitchWithRotate: false,
         });
         m.addControl(new NavigationControl({ showCompass: false }), "top-right");
         m.touchZoomRotate.disableRotation();
-        // Start with the credits folded into the ⓘ button (they're also written under each map).
+        // Handed out once loaded, so callers can add their own layers straight away.
         m.once("load", () => {
+          // Start with the credits folded into the ⓘ button (they're also written under each map).
           container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+          if (!cancelled) setMap(m);
         });
-        setMap(m);
       });
     return () => {
       cancelled = true;
@@ -191,8 +200,7 @@ export function useLibreMyLocation(map: MapLibreMap | null) {
         });
       }
     };
-    if (map.isStyleLoaded()) halo();
-    else map.once("load", halo);
+    halo();
 
     if (firstFix.current) {
       firstFix.current = false;

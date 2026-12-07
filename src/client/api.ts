@@ -34,6 +34,7 @@ import type {
   StatsResponse,
   Stop,
   User,
+  MeetingInput,
 } from "../shared/types";
 
 export class ApiError extends Error {
@@ -426,17 +427,11 @@ export const api = {
     return request<Crawl>(`/api/crawls/${slug}`, { editToken });
   },
   /** Any kind of place (for meeting points). */
-  suggestAnywhere(q: string, countryCode: string | null, bias: Bounds | null, sessionToken: string) {
-    const params = new URLSearchParams({ q, session: sessionToken });
-    if (countryCode) params.set("country", countryCode);
-    if (bias)
-      params.set("bias", [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((n) => n.toFixed(4)).join(","));
-    return request<{ places: CitySuggestion[] }>(`/api/places/anywhere?${params}`).then((r) => r.places);
-  },
+
   /** Any combination of crawl settings (meeting point, start time, …). */
   patchCrawl(
     slug: string,
-    patch: { meetPlaceId?: string | null; sessionToken?: string; startsAt?: string | null },
+    patch: { meeting?: MeetingInput | null; startsAt?: string | null },
     editToken: string | null,
   ) {
     return request<Crawl>(`/api/crawls/${slug}`, { method: "PATCH", body: JSON.stringify(patch), editToken });
@@ -465,8 +460,9 @@ export const api = {
   getRoute(slug: string, stopIds: number[], fromMeeting = true) {
     return request<CrawlRoute>(`/api/crawls/${slug}/route?stops=${stopIds.join(",")}${fromMeeting ? "" : "&meet=0"}`);
   },
-  addStop(slug: string, placeId: string, editToken: string | null) {
-    return request<Stop>(`/api/crawls/${slug}/stops`, { method: "POST", body: JSON.stringify({ placeId }), editToken });
+  /** Adds one of our pubs ({ venueSlug }) or a Google place ({ placeId }). */
+  addStop(slug: string, what: { venueSlug: string } | { placeId: string }, editToken: string | null) {
+    return request<Stop>(`/api/crawls/${slug}/stops`, { method: "POST", body: JSON.stringify(what), editToken });
   },
   reorderStops(slug: string, stopIds: number[], editToken: string | null) {
     return request<Crawl>(`/api/crawls/${slug}/stops/order`, {

@@ -934,8 +934,12 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
 - [ ] **Public profile pages** (`/u/<username>` listing someone's public crawls)
 - [x] **Moderation tools**: reports, unpublish/delete, rename usernames (done: admin dashboard)
 - [x] **Pub maps on MapLibre + OpenFreeMap** (7 Dec): pub pages and `/pubs/map` no longer use Google
-      Maps. Next: self-host the map images (Protomaps UK file on R2) before launch; crawl maps after
-      venue-based crawls
+      Maps. Next: self-host the map images (Protomaps UK file on R2) before launch
+- [x] **Crawls made of our own pubs** (7 Dec): the planner searches our directory first (Google as
+      fallback); stops store our venue; older Google stops link to our venue once it's published;
+      meeting point = one of our pubs or a named pin; such crawls use our MapLibre map and
+      openrouteservice walking routes (saved per pair of points), with no Google calls. Mixed crawls
+      keep Google's map. Owner: add the `ORS_API_KEY` secret
 - [x] **Publish only what's checked** (7 Dec): nothing is public until an admin publishes it; FSA and
       Google only suggest. Per-town "publish everything Google confirmed" for quick launches
 - [x] **Simpler pub checking** (7 Dec): Admin → Pubs → town → one pub at a time, per-field sources
@@ -948,7 +952,8 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
       rename/takeover detection with one-tap merge, "Closed or changed?" reports on pub pages
 - [x] **Google cost cuts** (7 Dec): pub pages make no Google call until "Opening times" is tapped;
       crawls fetch hours only with a date set or on "Check opening times"; free ID check when adding
-      stops; Google calls counted by type in Stats. Next: venue-based crawls, MapLibre + Protomaps
+      stops; Google calls counted by type in Stats. Venue-based crawls done (above); next: self-hosted
+      map images (Protomaps on R2)
 - [ ] **Photograph Reading's pubs** and upload them (owner; upload is built: pub editor → Photos).
       Avoid recognisable people; ask landlords first
 - [ ] **Community near me**: sort public crawls by distance from the user

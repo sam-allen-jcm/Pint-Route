@@ -14,12 +14,12 @@ import type {
   PlaceSummary,
 } from "../shared/types";
 import { isCountryCode } from "../shared/countries";
-import { distanceMeters, encodePolyline } from "../shared/geo";
 import type { HoursPeriod } from "../shared/hours";
 import { cached } from "./cache";
 import type { Env } from "./env";
 import { HttpError } from "./http";
 import { recordUsage } from "./usage";
+import { preferDirect } from "./walking";
 
 const PLACES = "https://places.googleapis.com/v1";
 /** Places API base URL (tests can point GOOGLE_PLACES_BASE at a local copy). */
@@ -32,7 +32,7 @@ const DETAILS_VERSION = 3;
 const SEARCH_TTL = 300;
 const ROUTE_TTL = 600;
 // Bumped when the route post-processing changes, so cached routes are recomputed.
-const ROUTE_VERSION = 2;
+const ROUTE_VERSION = 3;
 
 // Google place types that count as somewhere to drink. There is no "taproom"
 // type: taprooms are listed as brewery, brewpub or bar.
@@ -268,16 +268,24 @@ export async function placeExists(env: Env, id: string): Promise<void> {
   );
 }
 
-const DIRECT_MAX_METERS = 200;
-const DIRECT_DETOUR_RATIO = 2;
-const WALKING_SPEED = 1.3; // metres per second
+/** A point on a Google walking route: a Google place, or else a location (our venues and pins). */
+export interface RoutePoint {
+  id: number;
+  placeId: string | null;
+  location: LatLng | null;
+}
 
 /** Walking route through the stops, in order, via Routes API computeRoutes. */
-export function walkingRoute(env: Env, stops: { id: number; placeId: string }[]): Promise<CrawlRoute> {
-  if (stops.length < 2) return Promise.resolve({ legs: [], distanceMeters: 0, durationSeconds: 0 });
-  const key = `route${ROUTE_VERSION}:${stops.map((s) => s.placeId).join(">")}`;
+export function walkingRoute(env: Env, stops: RoutePoint[]): Promise<CrawlRoute> {
+  if (stops.length < 2) return Promise.resolve({ source: "google", legs: [], distanceMeters: 0, durationSeconds: 0 });
+  if (stops.some((s) => !s.placeId && !s.location)) throw new HttpError(422, "A stop has no location");
+  const pointKey = (s: RoutePoint) => s.placeId ?? `${s.location!.lat.toFixed(5)},${s.location!.lng.toFixed(5)}`;
+  const key = `route${ROUTE_VERSION}:${stops.map(pointKey).join(">")}`;
   return cached(key, ROUTE_TTL, async () => {
-    const wp = (s: { placeId: string }) => ({ placeId: s.placeId });
+    const wp = (s: RoutePoint) =>
+      s.placeId
+        ? { placeId: s.placeId }
+        : { location: { latLng: { latitude: s.location!.lat, longitude: s.location!.lng } } };
     const data = await google<{
       routes?: {
         distanceMeters?: number;
@@ -314,23 +322,12 @@ export function walkingRoute(env: Env, stops: { id: number; placeId: string }[])
         polyline: leg.polyline?.encodedPolyline ?? null,
         direct: false,
       };
-      // Google's walking routes only use official crossings, so two pubs facing
-      // each other across a road can get a long detour. When they're very close
-      // and the detour is more than double the direct distance, show the direct way.
       const from = ll(leg.startLocation);
       const to = ll(leg.endLocation);
-      if (!from || !to) return routed;
-      const straight = distanceMeters(from, to);
-      if (straight > DIRECT_MAX_METERS || routed.distanceMeters <= straight * DIRECT_DETOUR_RATIO) return routed;
-      const walked = Math.round(straight * 1.2); // allow for getting round things
-      return {
-        distanceMeters: walked,
-        durationSeconds: Math.max(30, Math.round(walked / WALKING_SPEED)),
-        polyline: encodePolyline([from, to]),
-        direct: true,
-      };
+      return from && to ? preferDirect(from, to, routed) : routed;
     });
     return {
+      source: "google" as const,
       legs,
       distanceMeters: legs.reduce((n, l) => n + l.distanceMeters, 0),
       durationSeconds: legs.reduce((n, l) => n + l.durationSeconds, 0),
@@ -454,75 +451,20 @@ export function getArea(
   });
 }
 
-// ---------- meeting point (any kind of place) ----------
+// ---------- meeting point (older crawls: any Google place) ----------
 
 const MEET_FIELDS = "id,displayName,shortFormattedAddress,formattedAddress,location,googleMapsUri";
 
-/** Place suggestions of any type (a market, station, address…) for the meeting point. */
-export function suggestPlaces(
-  env: Env,
-  input: string,
-  countryCode: string | null,
-  bias: Bounds | null,
-  sessionToken: string | null,
-): Promise<CitySuggestion[]> {
-  const q = input.trim();
-  if (q.length < 2) return Promise.resolve([]);
-  const country = countryCode && countryName(countryCode) ? countryCode : null;
-  const biasKey = bias
-    ? [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((v) => v.toFixed(2)).join(",")
-    : "";
-  return cached(`anyplace:${country ?? ""}:${biasKey}:${q.toLowerCase()}`, SEARCH_TTL, async () => {
-    const data = await google<{
-      suggestions?: {
-        placePrediction?: {
-          placeId: string;
-          structuredFormat?: { mainText?: { text: string }; secondaryText?: { text: string } };
-          text?: { text: string };
-        };
-      }[];
-    }>(
-      env,
-      `${placesBase(env)}/places:autocomplete`,
-      "suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.text",
-      {
-        input: q,
-        languageCode: "en",
-        ...(country ? { includedRegionCodes: [country.toLowerCase()] } : {}),
-        ...(bias
-          ? {
-              locationBias: {
-                rectangle: {
-                  low: { latitude: bias.low.lat, longitude: bias.low.lng },
-                  high: { latitude: bias.high.lat, longitude: bias.high.lng },
-                },
-              },
-            }
-          : {}),
-        ...(sessionToken ? { sessionToken } : {}),
-      },
-    );
-    return (data.suggestions ?? []).flatMap((s) => {
-      const p = s.placePrediction;
-      if (!p) return [];
-      return [
-        {
-          placeId: p.placeId,
-          name: p.structuredFormat?.mainText?.text ?? p.text?.text ?? "",
-          detail: p.structuredFormat?.secondaryText?.text ?? null,
-        },
-      ];
-    });
-  });
-}
-
 /** Name, address and location of a meeting point (fetched live, cached briefly). */
 export function getMeetingPoint(env: Env, placeId: string, sessionToken: string | null = null): Promise<MeetingPoint> {
+  // Cached entries from before meeting points had kinds are refetched (new cache key).
   if (!isPlaceId(placeId)) throw new HttpError(400, "Invalid place id");
-  return cached(`meet:${placeId}`, DETAILS_TTL, async () => {
+  return cached(`meet2:${placeId}`, DETAILS_TTL, async () => {
     const qs = sessionToken ? `?sessionToken=${encodeURIComponent(sessionToken)}&languageCode=en` : "?languageCode=en";
     const p = await google<GPlace>(env, `${placesBase(env)}/places/${encodeURIComponent(placeId)}${qs}`, MEET_FIELDS);
     return {
+      kind: "google" as const,
+      venueSlug: null,
       placeId: p.id,
       name: p.displayName?.text ?? p.formattedAddress ?? "Meeting point",
       address: p.shortFormattedAddress ?? p.formattedAddress ?? "",

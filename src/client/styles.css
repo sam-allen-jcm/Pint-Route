@@ -3092,3 +3092,28 @@ a.admin-tile:hover {
 .ml-marker .pin {
   margin-bottom: 6px;
 }
+
+/* ---- Crawls on our own map ---- */
+.results-heading {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 6px 0 0;
+}
+.map-loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 240px;
+}
+.pin-picker-figure {
+  margin: 0;
+}
+.pin-picker {
+  height: 260px;
+  min-height: 0;
+}
+.chosen {
+  margin: 0;
+}

@@ -1,3 +1,4 @@
+import { stopKey } from "../../shared/crawlMap";
 import { useRef, useState, type PointerEvent } from "react";
 import { formatClock, formatDay, parseStart } from "../../shared/hours";
 import type { MeetingPoint, PlaceDetails, Stop } from "../../shared/types";
@@ -121,7 +122,7 @@ export function EditStops({
               </span>
             )}
             <span className="edit-num">{i + 1}</span>
-            <span className="edit-name">{places[stop.placeId]?.name ?? "Loading…"}</span>
+            <span className="edit-name">{places[stopKey(stop)]?.name ?? "Loading…"}</span>
             <span className="edit-actions">
               <button
                 type="button"
@@ -145,7 +146,7 @@ export function EditStops({
                 type="button"
                 className="icon-btn remove-btn"
                 onClick={() => onRemove(stop)}
-                aria-label={`Remove ${places[stop.placeId]?.name ?? "stop"}`}
+                aria-label={`Remove ${places[stopKey(stop)]?.name ?? "stop"}`}
               >
                 ✕
               </button>

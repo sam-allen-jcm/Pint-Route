@@ -83,9 +83,11 @@ export function PrivacyPage() {
           </tr>
           <tr>
             <td>
-              <strong>Your crawls</strong>: crawl names, the pubs you add and any meeting point you choose (stored as
-              Google Place IDs), their order, the dates you tick them off, any notes, the country and town you choose,
-              and any start date and time
+              <strong>Your crawls</strong>: crawl names, the pubs you add (pubs from our pub guide, or Google Place IDs
+              for places found on Google Maps), their order, the dates you tick them off, any notes, the country and
+              town you choose, any start date and time, and any meeting point you choose: one of our pubs, or a spot you
+              drop on the map (its map position and the name you give it). Older crawls may have a meeting point stored
+              as a Google Place ID
             </td>
             <td>To provide the crawl planner, and to sync your crawls across your devices if you have an account</td>
             <td>Contract</td>
@@ -149,10 +151,11 @@ export function PrivacyPage() {
               <br />
               <strong>"Show my location"</strong>: to show you as a dot on the map, updating as you walk while the page
               is open. Your exact location stays on your device and is never sent to us. When the map follows you, the
-              map provider (Google on crawl maps, OpenFreeMap on pub maps) loads map images for the area around you, as
-              it does for any part of the map you view. On the <strong>pub map</strong>, the edges of the area on screen
-              are sent to our server to load the pubs in it, so when the map is centred on you, that area is roughly
-              where you are. It's used only to answer that request and isn't stored. Tap the button again to stop.
+              map provider (Google on crawls that include a Google Maps place, OpenFreeMap on other crawls and on pub
+              maps) loads map images for the area around you, as it does for any part of the map you view. On the{" "}
+              <strong>pub map</strong>, the edges of the area on screen are sent to our server to load the pubs in it,
+              so when the map is centred on you, that area is roughly where you are. It's used only to answer that
+              request and isn't stored. Tap the button again to stop.
             </td>
             <td>Consent (your browser asks permission first; you can say no)</td>
           </tr>
@@ -221,8 +224,10 @@ export function PrivacyPage() {
         email address; until then, only people who can edit the crawl can open it. After that,{" "}
         <strong>anyone with the link can see the crawl</strong>, including its name, the meeting point, the start date
         and time, the pubs on it, which ones have been ticked off and when, and any notes. Don't put anything in a crawl
-        you wouldn't want the people you share it with to see. Anyone with the private edit link can change the crawl,
-        so only share that with people you trust.
+        you wouldn't want the people you share it with to see. That includes a meeting point you drop on the map: its
+        name and exact position are shown to everyone who can see the crawl, so don't use your home unless you're happy
+        for them to know where it is. Anyone with the private edit link can change the crawl, so only share that with
+        people you trust.
       </p>
       <p>
         Crawls are private unless you <strong>make one public</strong>. A public crawl is listed in the Community area
@@ -285,24 +290,35 @@ export function PrivacyPage() {
           </a>
         </li>
         <li>
-          <strong>Google LLC (Google Maps Platform)</strong>: pub search, pub details, opening hours, walking routes and
-          the map on crawl pages. Searches (and your location, if you tap "near me") are sent to Google. When you view a
-          crawl's map, your browser connects to Google directly, so Google receives your IP address. If you tap{" "}
-          <strong>Directions</strong>, Google Maps opens with the two places for that walk; anything Google Maps then
-          does (such as using your location to guide you) is between you and Google. Google's use of this data is
-          governed by the{" "}
+          <strong>Google LLC (Google Maps Platform)</strong>: searching for places that aren't in our pub guide yet,
+          details of those places, opening hours, and the map and walking routes on crawls that include a place from
+          Google Maps. Those searches (and your location, if you tap "near me" and our guide has nothing nearby) are
+          sent to Google. When you view such a crawl's map, your browser connects to Google directly, so Google receives
+          your IP address. Searching our own pub guide doesn't involve Google. If you tap <strong>Directions</strong>,
+          Google Maps opens with the two places for that walk; anything Google Maps then does (such as using your
+          location to guide you) is between you and Google. Google's use of this data is governed by the{" "}
           <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer">
             Google Privacy Policy
           </a>
           .
         </li>
         <li>
-          <strong>OpenFreeMap</strong>: the map images on pub pages and the pub map, made from OpenStreetMap data. Your
-          browser downloads them directly from OpenFreeMap's servers, so OpenFreeMap receives your IP address and the
-          area of the map you're looking at, as any website you load images from would. We don't send it anything else
-          about you, it doesn't set cookies, and your location (if you tap "Show my location") stays on your device.{" "}
+          <strong>OpenFreeMap</strong>: the map images on pub pages, the pub map, and crawls made of pubs from our pub
+          guide (and the map for dropping a meeting point), made from OpenStreetMap data. Your browser downloads them
+          directly from OpenFreeMap's servers, so OpenFreeMap receives your IP address and the area of the map you're
+          looking at, as any website you load images from would. We don't send it anything else about you, it doesn't
+          set cookies, and your location (if you tap "Show my location") stays on your device.{" "}
           <a href="https://openfreemap.org" target="_blank" rel="noreferrer">
             openfreemap.org
+          </a>
+        </li>
+        <li>
+          <strong>HeiGIT gGmbH (openrouteservice)</strong>, Heidelberg, Germany: walking routes and times between the
+          stops of crawls made of pubs from our pub guide. Our server sends it only map positions (of the pubs, and of a
+          meeting point you dropped on the map), never anything about you, and your browser doesn't connect to it. We
+          save each route between two points and reuse it, so the same walk isn't asked for again.{" "}
+          <a href="https://openrouteservice.org" target="_blank" rel="noreferrer">
+            openrouteservice.org
           </a>
         </li>
         <li>
@@ -330,7 +346,8 @@ export function PrivacyPage() {
       <p>
         Some of these providers process data outside the UK, including in the United States. Where they do, we rely on
         UK-approved safeguards: the UK Extension to the EU–US Data Privacy Framework where the provider is certified, or
-        the UK International Data Transfer Agreement or Addendum to the EU Standard Contractual Clauses.
+        the UK International Data Transfer Agreement or Addendum to the EU Standard Contractual Clauses. HeiGIT
+        (openrouteservice) is in Germany, which the UK recognises as protecting personal data adequately.
       </p>
 
       <h2>6. How long we keep it</h2>
@@ -346,6 +363,10 @@ export function PrivacyPage() {
         <li>
           <strong>Crawls</strong>: until they're deleted by you (or by anyone with the edit link). Crawls in a deleted
           account are deleted with it. We may delete crawls that haven't been used for a long time.
+        </li>
+        <li>
+          <strong>Saved walking routes</strong>: the route between two points (just map positions and the walk between
+          them, not linked to any crawl or person) is kept for up to 120 days, so it can be reused, then deleted.
         </li>
         <li>
           <strong>Login sessions</strong>: 30 days, or until you log out or reset your password.

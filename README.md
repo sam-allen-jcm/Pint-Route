@@ -98,6 +98,7 @@ that `wrangler d1 migrations apply` and `wrangler deploy` both pick up automatic
 | `GOOGLE_PLACES_API_KEY` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* (or `npx wrangler secret put GOOGLE_PLACES_API_KEY`) | Server-side key. Never exposed to the browser. |
 | `ADMIN_EMAILS` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* | Comma-separated emails treated as admins (must be registered accounts). Optional now that admins are `users.role = 'admin'`; kept as a fallback. |
 | `GOOGLE_CLOUD_SA_KEY` | Runtime secret (optional) | Worker → Settings → **Variables and Secrets** → Add → type *Secret* | Whole JSON key of a Google Cloud service account with only **Monitoring Viewer**, for the Google usage card on `/stats`. See "Google usage and daily limits". |
+| `ORS_API_KEY` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* (or `npx wrangler secret put ORS_API_KEY`) | Free openrouteservice key (sign up at openrouteservice.org → Dashboard → Tokens; free plan ~2,000 routes/day). Walking routes for crawls made of our own pubs. Without it those routes are straight-line guesses. |
 | `RESEND_API_KEY` | **Runtime secret** | Worker → Settings → **Variables and Secrets** → Add → type *Secret* | Resend API key for password-reset emails. |
 | `VITE_GOOGLE_MAPS_KEY` | **Build variable** | Worker → Settings → **Build** → **Variables and secrets** | Inlined into the JS bundle at build time, so it must be a *build* variable. It's public, so restrict it by HTTP referrer. |
 | `VITE_GOOGLE_MAPS_MAP_ID` | Build variable (optional) | Same as above | Defaults to `DEMO_MAP_ID`. |
@@ -152,8 +153,17 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 - **Maps:** pub pages and the pub map (`/pubs/map`) use **MapLibre** (`maplibre-gl`, bundled, loaded
   only on those pages) with OpenStreetMap images from **OpenFreeMap** (free, no key), recoloured to the Pint Route look (no 3D buildings or business icons): `BASE_STYLE` in
   `src/client/mapStyle.ts`. To self-host later (a Protomaps UK file on R2), only that URL
-  changes. Crawl maps still use Google Maps, because they show Google places (Google's terms only allow
-  those on Google maps); they can switch once crawls use our own venues.
+  changes.
+- **Crawls made of our own pubs** (`stops.venue_id`; Google stops are linked automatically once
+  their venue is published) use the same MapLibre map (`OpenCrawlMap.tsx`), our own names,
+  addresses and locations (no Google details call), and walking routes from **openrouteservice**
+  (`src/worker/walking.ts`, secret `ORS_API_KEY`). Each walk between two points is saved in D1
+  (`walk_legs`, coordinates only, refreshed after 90 days, deleted after 120 by the hourly cron), so
+  a pair of pubs is only routed once. The planner searches our directory first and falls back to
+  Google; meeting points are one of our pubs or a named pin dropped on the map. Any crawl with a
+  Google place (or an older Google meeting point) keeps the Google map and Google routes, since
+  Google's terms only allow Google places and routes on Google maps. The rule is `usesOwnMap` in
+  `src/shared/crawlMap.ts`, shared by the client and the route endpoint.
 - **Venue photos are our own**, not Google's: admins upload them in the pub editor. The browser
   resizes each to 1600 px plus a 480 px thumbnail and re-encodes as JPEG (dropping EXIF/GPS);
   they're stored in the R2 bucket `pint-route-photos` (binding `PHOTOS`) and served at `/media/…`.

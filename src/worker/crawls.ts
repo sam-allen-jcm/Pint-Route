@@ -9,9 +9,12 @@ import {
   type Crawl,
   type CrawlSummary,
   type CreatedCrawl,
+  type LatLng,
   type Stop,
   type User,
 } from "../shared/types";
+import { usesOwnMap } from "../shared/crawlMap";
+import { formatVenueAddress } from "../shared/venueAddress";
 import type { Env } from "./env";
 import { countryName, countryPlaceId, getArea, getMeetingPoint, isPlaceId, placeExists } from "./google";
 import { getUser } from "./auth";
@@ -29,6 +32,10 @@ interface CrawlRow {
   country_code: string | null;
   area_place_id: string | null;
   meet_place_id: string | null;
+  meet_venue_id: number | null;
+  meet_name: string | null;
+  meet_lat: number | null;
+  meet_lng: number | null;
   starts_at: string | null;
   minutes_per_stop: number | null;
   is_public: number;
@@ -40,10 +47,81 @@ interface CrawlRow {
 
 interface StopRow {
   id: number;
-  place_id: string;
+  place_id: string | null;
   position: number;
   visited_on: string | null;
   note: string | null;
+  v_slug: string | null;
+  v_name: string | null;
+  v_address: string | null;
+  v_locality: string | null;
+  v_town: string | null;
+  v_postcode: string | null;
+  v_authority: string | null;
+  v_former: string | null;
+  v_lat: number | null;
+  v_lng: number | null;
+  v_status: string | null;
+  v_place_id: string | null;
+  v_photo: string | null;
+}
+
+/** A venue anyone can add to a crawl (the same rule as the public directory). */
+const PUBLIC_VENUE = "status = 'active' AND kind NOT IN ('club', 'other') AND published_at IS NOT NULL";
+
+/**
+ * Stops with their venue. A stop picked from our directory has venue_id. A stop added from Google
+ * is linked to our venue with the same Google Place ID once that venue is published, so older
+ * crawls switch to our data (and our map) as towns are checked.
+ */
+const STOP_SELECT = `
+  SELECT s.id, s.place_id, s.position, s.visited_on, s.note,
+         v.slug AS v_slug, v.name AS v_name, v.address AS v_address, v.locality AS v_locality, v.town AS v_town,
+         v.postcode AS v_postcode, v.local_authority AS v_authority,
+         (SELECT GROUP_CONCAT(n.name, '|') FROM venue_names n WHERE n.venue_id = v.id) AS v_former,
+         v.lat AS v_lat, v.lng AS v_lng, v.status AS v_status,
+         NULLIF(v.google_place_id, '') AS v_place_id,
+         (SELECT p.key_small FROM venue_photos p WHERE p.venue_id = v.id ORDER BY p.position, p.id LIMIT 1) AS v_photo
+  FROM stops s
+  LEFT JOIN venues v ON v.id = COALESCE(
+    s.venue_id,
+    (SELECT id FROM venues WHERE s.place_id IS NOT NULL AND google_place_id = s.place_id AND ${PUBLIC_VENUE} LIMIT 1)
+  )`;
+
+function toStop(r: StopRow): Stop {
+  return {
+    id: r.id,
+    placeId: r.place_id ?? r.v_place_id,
+    venue: r.v_slug
+      ? {
+          slug: r.v_slug,
+          name: r.v_name ?? "",
+          address: formatVenueAddress({
+            name: r.v_name,
+            address: r.v_address,
+            locality: r.v_locality,
+            town: r.v_town,
+            postcode: r.v_postcode,
+            localAuthority: r.v_authority,
+            previousNames: r.v_former ? r.v_former.split("|") : [],
+          }),
+          location: r.v_lat !== null && r.v_lng !== null ? { lat: r.v_lat, lng: r.v_lng } : null,
+          closed: r.v_status !== "active",
+          photoUrl: r.v_photo ? `/media/${r.v_photo}` : null,
+        }
+      : null,
+    position: r.position,
+    visitedOn: r.visited_on,
+    note: r.note,
+  };
+}
+
+async function getStop(env: Env, crawlId: number, stopId: number): Promise<Stop> {
+  const row = await env.DB.prepare(`${STOP_SELECT} WHERE s.crawl_id = ? AND s.id = ?`)
+    .bind(crawlId, stopId)
+    .first<StopRow>();
+  if (!row) throw new HttpError(404, "Stop not found");
+  return toStop(row);
 }
 
 const SLUG_ALPHABET = "abcdefghijkmnpqrstuvwxyz23456789"; // no 0/o/1/l lookalikes
@@ -134,18 +212,10 @@ async function requireEdit(request: Request, env: Env, slug: string): Promise<Cr
 }
 
 async function listStops(env: Env, crawlId: number): Promise<Stop[]> {
-  const { results } = await env.DB.prepare(
-    "SELECT id, place_id, position, visited_on, note FROM stops WHERE crawl_id = ? ORDER BY position, id",
-  )
+  const { results } = await env.DB.prepare(`${STOP_SELECT} WHERE s.crawl_id = ? ORDER BY s.position, s.id`)
     .bind(crawlId)
     .all<StopRow>();
-  return results.map((r) => ({
-    id: r.id,
-    placeId: r.place_id,
-    position: r.position,
-    visitedOn: r.visited_on,
-    note: r.note,
-  }));
+  return results.map(toStop);
 }
 
 function touch(env: Env, crawlId: number) {
@@ -269,14 +339,73 @@ export async function getCrawl(request: Request, env: Env, slug: string): Promis
     hasValidToken: await tokenMatches(request, crawl),
     countryCode: crawl.country_code,
     area: await loadArea(env, crawl.area_place_id),
-    meetingPoint: await loadMeetingPoint(env, crawl.meet_place_id),
+    meetingPoint: await loadMeetingPoint(env, crawl),
     startsAt: crawl.starts_at,
     minutesPerStop: crawl.minutes_per_stop,
   };
 }
 
-async function loadMeetingPoint(env: Env, placeId: string | null): Promise<MeetingPoint | null> {
+interface MeetVenueRow {
+  slug: string;
+  name: string;
+  address: string;
+  locality: string | null;
+  town: string | null;
+  postcode: string | null;
+  local_authority: string | null;
+  lat: number | null;
+  lng: number | null;
+  google_place_id: string | null;
+}
+
+function venueMeeting(v: MeetVenueRow): MeetingPoint {
+  return {
+    kind: "venue",
+    placeId: v.google_place_id || null,
+    venueSlug: v.slug,
+    name: v.name,
+    address: formatVenueAddress({ ...v, localAuthority: v.local_authority }),
+    location: v.lat !== null && v.lng !== null ? { lat: v.lat, lng: v.lng } : null,
+    googleMapsUri: null,
+  };
+}
+
+const MEET_VENUE_COLS = "slug, name, address, locality, town, postcode, local_authority, lat, lng, google_place_id";
+
+/**
+ * The crawl's meeting point: one of our venues, a named pin, or (older crawls) a Google place.
+ * A Google place that is one of our published venues is shown as that venue. With
+ * `details: false`, a Google meeting point isn't looked up (its name is left blank): enough for routes.
+ */
+async function loadMeetingPoint(env: Env, crawl: CrawlRow, details = true): Promise<MeetingPoint | null> {
+  if (crawl.meet_venue_id !== null) {
+    const v = await env.DB.prepare(`SELECT ${MEET_VENUE_COLS} FROM venues WHERE id = ?`)
+      .bind(crawl.meet_venue_id)
+      .first<MeetVenueRow>();
+    return v ? venueMeeting(v) : null;
+  }
+  if (crawl.meet_lat !== null && crawl.meet_lng !== null) {
+    return {
+      kind: "pin",
+      placeId: null,
+      venueSlug: null,
+      name: crawl.meet_name || "Meeting point",
+      address: "",
+      location: { lat: crawl.meet_lat, lng: crawl.meet_lng },
+      googleMapsUri: null,
+    };
+  }
+  const placeId = crawl.meet_place_id;
   if (!placeId) return null;
+  const ours = await env.DB.prepare(
+    `SELECT ${MEET_VENUE_COLS} FROM venues WHERE google_place_id = ? AND ${PUBLIC_VENUE} LIMIT 1`,
+  )
+    .bind(placeId)
+    .first<MeetVenueRow>();
+  if (ours) return venueMeeting(ours);
+  if (!details) {
+    return { kind: "google", placeId, venueSlug: null, name: "", address: "", location: null, googleMapsUri: null };
+  }
   try {
     return await getMeetingPoint(env, placeId);
   } catch (err) {
@@ -365,17 +494,55 @@ export async function getStopsForRoute(
   slug: string,
   order: number[] | null,
   request: Request,
-): Promise<{ meetPlaceId: string | null; stops: Stop[] }> {
+): Promise<{ meeting: MeetingPoint | null; stops: Stop[]; ownMap: boolean }> {
   const crawl = await loadCrawl(env, slug);
   await assertVisible(request, env, crawl);
   const stops = await listStops(env, crawl.id);
-  const meetPlaceId = crawl.meet_place_id;
-  if (!order) return { meetPlaceId, stops };
+  const meeting = await loadMeetingPoint(env, crawl, false);
+  // Our own routes when the crawl is shown on our own map (the same rule as the client's).
+  const ownMap = usesOwnMap(stops, meeting);
+  if (!order) return { meeting, stops, ownMap };
   const byId = new Map(stops.map((s) => [s.id, s]));
   if (new Set(order).size !== order.length || !order.every((id) => byId.has(id))) {
     throw new HttpError(409, "Stop list is out of date, please refresh");
   }
-  return { meetPlaceId, stops: order.map((id) => byId.get(id)!) };
+  return { meeting, stops: order.map((id) => byId.get(id)!), ownMap };
+}
+
+/** A meeting-point pin's name: short, plain text, no links. */
+function cleanPinName(v: unknown): string {
+  if (typeof v !== "string") throw new HttpError(400, "Give the meeting point a name");
+  const name = v.trim().replace(/\s+/g, " ");
+  if (!name) throw new HttpError(400, "Give the meeting point a name");
+  if (name.length > 60) throw new HttpError(400, "Meeting point names must be 60 characters or fewer");
+  if (containsLink(name)) throw new HttpError(400, "Meeting point names can't contain web links");
+  return name;
+}
+
+function cleanLocation(v: unknown): LatLng {
+  const p = (v ?? {}) as { lat?: unknown; lng?: unknown };
+  const lat = Number(p.lat);
+  const lng = Number(p.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 85 || Math.abs(lng) > 180) {
+    throw new HttpError(400, "Invalid map location");
+  }
+  // ~1 m is plenty for a meeting point.
+  return { lat: Math.round(lat * 1e5) / 1e5, lng: Math.round(lng * 1e5) / 1e5 };
+}
+
+/** A published venue by its address (or an old address that redirects to it). */
+async function publicVenueBySlug(env: Env, slug: unknown): Promise<{ id: number; google_place_id: string | null }> {
+  if (typeof slug !== "string" || !/^[a-z0-9-]{1,100}$/.test(slug)) throw new HttpError(400, "Invalid pub");
+  const v = await env.DB.prepare(
+    `SELECT id, NULLIF(google_place_id, '') AS google_place_id FROM venues
+     WHERE slug = COALESCE((SELECT slug FROM venue_slug_redirects WHERE old_slug = ?1 AND NOT EXISTS
+                             (SELECT 1 FROM venues WHERE slug = ?1)), ?1)
+       AND ${PUBLIC_VENUE}`,
+  )
+    .bind(slug)
+    .first<{ id: number; google_place_id: string | null }>();
+  if (!v) throw new HttpError(404, "We couldn't find that pub");
+  return v;
 }
 
 /** Renames a crawl, changes its country/town, and/or sets or clears its meeting point. */
@@ -389,6 +556,7 @@ export async function updateCrawl(
     cityPlaceId?: unknown;
     sessionToken?: unknown;
     meetPlaceId?: unknown;
+    meeting?: unknown;
     startsAt?: unknown;
     minutesPerStop?: unknown;
   },
@@ -414,19 +582,21 @@ export async function updateCrawl(
     sets.push("country_code = ?", "area_place_id = ?");
     values.push(countryCode, areaPlaceId);
   }
-  if ("meetPlaceId" in body) {
-    let meet: string | null = null;
-    if (body.meetPlaceId !== null) {
-      if (!isPlaceId(body.meetPlaceId)) throw new HttpError(400, "Invalid meeting point");
-      const sessionToken =
-        typeof body.sessionToken === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(body.sessionToken)
-          ? body.sessionToken
-          : null;
-      // Validates the place with Google (and ends the autocomplete session).
-      meet = (await getMeetingPoint(env, body.meetPlaceId, sessionToken)).placeId;
+  // The meeting point: one of our pubs ({ venueSlug }), a named pin ({ name, location }), or null
+  // to remove it. (Google meeting points can no longer be chosen; older ones stay until changed.)
+  if ("meeting" in body || "meetPlaceId" in body) {
+    const meeting = "meeting" in body ? body.meeting : body.meetPlaceId;
+    let venueId: number | null = null;
+    let pin: { name: string; location: LatLng } | null = null;
+    if (meeting !== null) {
+      const m = (meeting ?? {}) as { venueSlug?: unknown; name?: unknown; location?: unknown };
+      if (typeof m !== "object") throw new HttpError(400, "Choose a pub or drop a pin on the map");
+      if (m.venueSlug !== undefined) venueId = (await publicVenueBySlug(env, m.venueSlug)).id;
+      else if (m.location !== undefined) pin = { name: cleanPinName(m.name), location: cleanLocation(m.location) };
+      else throw new HttpError(400, "Choose a pub or drop a pin on the map");
     }
-    sets.push("meet_place_id = ?");
-    values.push(meet);
+    sets.push("meet_place_id = ?", "meet_venue_id = ?", "meet_name = ?", "meet_lat = ?", "meet_lng = ?");
+    values.push(null, venueId, pin?.name ?? null, pin?.location.lat ?? null, pin?.location.lng ?? null);
   }
   if (!sets.length) throw new HttpError(400, "Nothing to update");
   await env.DB.prepare(
@@ -445,10 +615,27 @@ export async function deleteCrawl(request: Request, env: Env, slug: string) {
   ]);
 }
 
-export async function addStop(request: Request, env: Env, slug: string, body: { placeId?: unknown }): Promise<Stop> {
+/**
+ * POST /api/crawls/:slug/stops { venueSlug } (one of our published pubs: no Google call) or
+ * { placeId } (a Google place; linked to our venue if it is one).
+ */
+export async function addStop(
+  request: Request,
+  env: Env,
+  slug: string,
+  body: { placeId?: unknown; venueSlug?: unknown },
+): Promise<Stop> {
   const crawl = await requireEdit(request, env, slug);
-  if (!isPlaceId(body.placeId)) throw new HttpError(400, "Invalid place id");
-  const placeId = body.placeId;
+  let placeId: string | null = null;
+  let venueId: number | null = null;
+  if (body.venueSlug !== undefined) {
+    const v = await publicVenueBySlug(env, body.venueSlug);
+    venueId = v.id;
+    placeId = v.google_place_id;
+  } else {
+    if (!isPlaceId(body.placeId)) throw new HttpError(400, "Invalid place id");
+    placeId = body.placeId;
+  }
 
   const count = await env.DB.prepare(
     "SELECT COUNT(*) AS n, COALESCE(MAX(position), -1) AS maxPos FROM stops WHERE crawl_id = ?",
@@ -457,18 +644,25 @@ export async function addStop(request: Request, env: Env, slug: string, body: { 
     .first<{ n: number; maxPos: number }>();
   if ((count?.n ?? 0) >= MAX_STOPS) throw new HttpError(400, `A crawl can have at most ${MAX_STOPS} stops`);
 
-  // Checks the id is real (an ID-only request, which Google doesn't charge for).
-  await placeExists(env, placeId);
+  if (venueId === null) {
+    // Checks the id is real (an ID-only request, which Google doesn't charge for).
+    await placeExists(env, placeId!);
+    // A Google place that is one of our published venues is stored as that venue.
+    const ours = await env.DB.prepare(`SELECT id FROM venues WHERE google_place_id = ? AND ${PUBLIC_VENUE} LIMIT 1`)
+      .bind(placeId)
+      .first<{ id: number }>();
+    venueId = ours?.id ?? null;
+  }
 
   const position = (count?.maxPos ?? -1) + 1;
   const row = await env.DB.prepare(
-    "INSERT INTO stops (crawl_id, place_id, position) VALUES (?, ?, ?) RETURNING id, place_id, position, visited_on, note",
+    "INSERT INTO stops (crawl_id, place_id, venue_id, position) VALUES (?, ?, ?, ?) RETURNING id",
   )
-    .bind(crawl.id, placeId, position)
-    .first<StopRow>();
+    .bind(crawl.id, placeId, venueId, position)
+    .first<{ id: number }>();
   await touch(env, crawl.id).run();
   if (!row) throw new HttpError(500, "Could not add stop");
-  return { id: row.id, placeId: row.place_id, position: row.position, visitedOn: row.visited_on, note: row.note };
+  return getStop(env, crawl.id, row.id);
 }
 
 export async function reorderStops(request: Request, env: Env, slug: string, body: { stopIds?: unknown }) {
@@ -521,14 +715,12 @@ export async function updateStop(
   }
   if (!sets.length) throw new HttpError(400, "Nothing to update");
 
-  const row = await env.DB.prepare(
-    `UPDATE stops SET ${sets.join(", ")} WHERE id = ? AND crawl_id = ? RETURNING id, place_id, position, visited_on, note`,
-  )
+  const row = await env.DB.prepare(`UPDATE stops SET ${sets.join(", ")} WHERE id = ? AND crawl_id = ? RETURNING id`)
     .bind(...values, stopId, crawl.id)
-    .first<StopRow>();
+    .first<{ id: number }>();
   if (!row) throw new HttpError(404, "Stop not found");
   await touch(env, crawl.id).run();
-  return { id: row.id, placeId: row.place_id, position: row.position, visitedOn: row.visited_on, note: row.note };
+  return getStop(env, crawl.id, row.id);
 }
 
 export async function removeStop(request: Request, env: Env, slug: string, stopId: number) {
@@ -589,14 +781,19 @@ export async function copyCrawl(request: Request, env: Env, slug: string): Promi
   if (!(source.is_public === 1 && (await ownerVerified(env, source))) && !own) {
     throw new HttpError(403, "Only public crawls can be copied");
   }
-  const stops = await listStops(env, source.id);
+  const { results: stops } = await env.DB.prepare(
+    "SELECT place_id, venue_id FROM stops WHERE crawl_id = ? ORDER BY position, id",
+  )
+    .bind(source.id)
+    .all<{ place_id: string | null; venue_id: number | null }>();
   const editToken = randomToken();
   const hash = await sha256(editToken);
   for (let attempt = 0; attempt < 5; attempt++) {
     const newSlug = randomSlug();
     const created = await env.DB.prepare(
-      `INSERT INTO crawls (slug, name, edit_token_hash, owner_id, country_code, area_place_id, meet_place_id, minutes_per_stop)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+      `INSERT INTO crawls (slug, name, edit_token_hash, owner_id, country_code, area_place_id, meet_place_id,
+                           meet_venue_id, meet_name, meet_lat, meet_lng, minutes_per_stop)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
     )
       .bind(
         newSlug,
@@ -606,6 +803,10 @@ export async function copyCrawl(request: Request, env: Env, slug: string): Promi
         source.country_code,
         source.area_place_id,
         source.meet_place_id,
+        source.meet_venue_id,
+        source.meet_name,
+        source.meet_lat,
+        source.meet_lng,
         source.minutes_per_stop,
       )
       .first<{ id: number }>()
@@ -616,9 +817,10 @@ export async function copyCrawl(request: Request, env: Env, slug: string): Promi
     if (!created) continue;
     await env.DB.batch([
       ...stops.map((s, i) =>
-        env.DB.prepare("INSERT INTO stops (crawl_id, place_id, position) VALUES (?, ?, ?)").bind(
+        env.DB.prepare("INSERT INTO stops (crawl_id, place_id, venue_id, position) VALUES (?, ?, ?, ?)").bind(
           created.id,
-          s.placeId,
+          s.place_id,
+          s.venue_id,
           i,
         ),
       ),

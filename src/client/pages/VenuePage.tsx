@@ -67,7 +67,11 @@ export function VenuePage() {
 
   const directions = `https://www.google.com/maps/dir/?${new URLSearchParams({
     api: "1",
-    destination: [venue.name, venue.postcode ?? venue.town].filter(Boolean).join(", "),
+    // Without a Google link, the pin's own location (a name search can find the wrong pub).
+    destination:
+      !venue.placeId && venue.location
+        ? `${venue.location.lat},${venue.location.lng}`
+        : [venue.name, venue.postcode ?? venue.town].filter(Boolean).join(", "),
     ...(venue.placeId ? { destination_place_id: venue.placeId } : {}),
     travelmode: "walking",
   })}`;
@@ -143,7 +147,7 @@ export function VenuePage() {
       </header>
 
       <div className="venue-actions">
-        <button className="btn btn-primary" onClick={addToCrawl} disabled={!venue.placeId}>
+        <button className="btn btn-primary" onClick={addToCrawl} disabled={!venue.listed}>
           + Add to a crawl
         </button>
         <a className="btn btn-ghost" href={directions} target="_blank" rel="noreferrer">
@@ -157,8 +161,7 @@ export function VenuePage() {
       </div>
       {!venue.placeId && (
         <p className="muted small">
-          We haven't matched this venue to Google Maps yet, so its opening hours aren't shown and it can't be added to a
-          crawl. Try searching for it by name when adding pubs to a crawl.
+          We haven't matched this venue to Google Maps yet, so its opening hours aren't shown.
         </p>
       )}
 
@@ -271,9 +274,7 @@ export function VenuePage() {
         <VenueReportButton slug={venue.slug} className="small-link" />
       </p>
 
-      {adding && venue.placeId && (
-        <AddToCrawlSheet venueName={venue.name} placeId={venue.placeId} onClose={() => setAdding(false)} />
-      )}
+      {adding && <AddToCrawlSheet venueName={venue.name} venueSlug={venue.slug} onClose={() => setAdding(false)} />}
       <SiteFooter />
     </main>
   );

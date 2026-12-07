@@ -5,6 +5,7 @@ import type { MergeCandidate, User, VenueReport } from "../shared/types";
 import { VENUE_REPORT_REASONS } from "../shared/types";
 import { getUser, rateLimit } from "./auth";
 import type { Env } from "./env";
+import { WALK_LEG_MAX_DAYS } from "./walking";
 import { HttpError } from "./http";
 import { addEdited } from "./venueFields";
 import { refreshMatchedVenues } from "./venueMatch";
@@ -167,6 +168,9 @@ export async function resolveMerge(
   await env.DB.batch([
     env.DB.prepare("UPDATE venue_photos SET venue_id = ? WHERE venue_id = ?").bind(o.id, n.id),
     env.DB.prepare("UPDATE venue_reports SET venue_id = ? WHERE venue_id = ?").bind(o.id, n.id),
+    // Crawls that picked the new record from the directory now point at the merged venue.
+    env.DB.prepare("UPDATE stops SET venue_id = ? WHERE venue_id = ?").bind(o.id, n.id),
+    env.DB.prepare("UPDATE crawls SET meet_venue_id = ? WHERE meet_venue_id = ?").bind(o.id, n.id),
     env.DB.prepare("UPDATE venue_merge_candidates SET status = 'merged' WHERE id = ?").bind(id),
     env.DB.prepare("UPDATE venue_merge_candidates SET status = 'dismissed' WHERE status = 'open' AND old_id = ?").bind(
       o.id,
@@ -318,6 +322,11 @@ export async function resolveVenueReport(env: Env, admin: User, id: number, outc
  * more than 30 days old. One area per run keeps each run short; that's up to ~720 areas a month.
  */
 export async function scheduledUpkeep(env: Env): Promise<void> {
+  // Saved walking routes are refreshed after 90 days; ones nobody has asked for again go.
+  await env.DB.prepare("DELETE FROM walk_legs WHERE fetched_at < ?")
+    .bind(new Date(Date.now() - WALK_LEG_MAX_DAYS * 86_400_000).toISOString())
+    .run()
+    .catch((err) => console.error("walk_legs clean-up failed", err));
   const cutoff = new Date(Date.now() - REIMPORT_DAYS * 86_400_000).toISOString();
   const due = await env.DB.prepare(
     "SELECT authority_id, name FROM fsa_imports WHERE imported_at < ? ORDER BY imported_at LIMIT 1",

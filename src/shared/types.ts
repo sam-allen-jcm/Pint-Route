@@ -70,13 +70,35 @@ export interface Area {
   isCountry: boolean;
 }
 
-/** Where the group meets before the first stop. Any kind of place. */
+/**
+ * Where the group meets before the first stop: one of our pubs, a pin dropped on the map and named
+ * by the crawl's editor, or (older crawls) any Google place.
+ */
 export interface MeetingPoint {
-  placeId: string;
+  kind: "venue" | "pin" | "google";
+  /** Google Place ID: Google meeting points, and venues we've linked to Google. */
+  placeId: string | null;
+  /** Our venue's address, for kind "venue". */
+  venueSlug: string | null;
   name: string;
   address: string;
   location: LatLng | null;
   googleMapsUri: string | null;
+}
+
+/** PATCH /api/crawls/:slug { meeting }: set the meeting point to one of our pubs or a named pin. */
+export type MeetingInput = { venueSlug: string } | { name: string; location: LatLng };
+
+/** One of our venues on a crawl (our data: no Google call needed to show it). */
+export interface StopVenue {
+  slug: string;
+  name: string;
+  address: string;
+  location: LatLng | null;
+  /** Closed for good (or hidden by an admin). */
+  closed: boolean;
+  /** Our own cover photo (thumbnail URL), if we have one. */
+  photoUrl: string | null;
 }
 
 /** RouteLeg.fromStopId for the leg from the meeting point to the first stop. */
@@ -91,7 +113,10 @@ export interface CitySuggestion {
 
 export interface Stop {
   id: number;
-  placeId: string;
+  /** Google Place ID, when the stop is (or is linked to) a Google place. */
+  placeId: string | null;
+  /** Our venue, when the stop is one of our published pubs. Its details then come from us, not Google. */
+  venue: StopVenue | null;
   position: number;
   visitedOn: string | null;
   note: string | null;
@@ -206,16 +231,23 @@ export interface RouteLeg {
   toStopId: number;
   distanceMeters: number;
   durationSeconds: number;
-  /** Google encoded polyline */
+  /** Encoded polyline (Google's format, also used by openrouteservice) */
   polyline: string | null;
   /**
-   * True when the stops are so close that Google's route (which sticks to
+   * True when the stops are so close that the route (which sticks to
    * official crossings) was replaced by the direct way across.
    */
   direct: boolean;
+  /** True when no walking route could be found and this is a straight-line estimate. */
+  estimate?: boolean;
 }
 
 export interface CrawlRoute {
+  /**
+   * Where the route came from. Google's routes may only be shown on Google's map; openrouteservice
+   * (OpenStreetMap) routes and estimates are drawn on our own map.
+   */
+  source: "google" | "openrouteservice" | "estimate";
   legs: RouteLeg[];
   distanceMeters: number;
   durationSeconds: number;

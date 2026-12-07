@@ -1,3 +1,4 @@
+import { stopKey } from "../../shared/crawlMap";
 import { useEffect, useMemo, useState } from "react";
 import { AdvancedMarker, APIProvider, InfoWindow, Map, useMap } from "@vis.gl/react-google-maps";
 import type { Area, CrawlRoute, PlaceDetails, Stop, MeetingPoint } from "../../shared/types";
@@ -45,7 +46,7 @@ function CrawlMapInner({ stops, places, route, routeUpdating, routeError, area, 
   const me = useMyLocation();
   const meetAt = meetingPoint?.location ?? null;
   const [openStop, setOpenStop] = useState<number | null>(null);
-  const located = stops.filter((s) => places[s.placeId]?.location);
+  const located = stops.filter((s) => places[stopKey(s)]?.location);
   const open = located.find((s) => s.id === openStop);
 
   return (
@@ -61,7 +62,7 @@ function CrawlMapInner({ stops, places, route, routeUpdating, routeError, area, 
         className="map"
       >
         {located.map((stop, i) => {
-          const place = places[stop.placeId];
+          const place = places[stopKey(stop)];
           const closed = place.businessStatus !== "OPERATIONAL";
           return (
             <AdvancedMarker
@@ -78,7 +79,12 @@ function CrawlMapInner({ stops, places, route, routeUpdating, routeError, area, 
           );
         })}
         {meetAt && (
-          <AdvancedMarker position={meetAt} title={`Meeting point: ${meetingPoint!.name}`} onClick={() => setMeetOpen(true)} zIndex={200}>
+          <AdvancedMarker
+            position={meetAt}
+            title={`Meeting point: ${meetingPoint!.name}`}
+            onClick={() => setMeetOpen(true)}
+            zIndex={200}
+          >
             <div className="pin pin-meet">
               <span>🚩</span>
             </div>
@@ -101,15 +107,15 @@ function CrawlMapInner({ stops, places, route, routeUpdating, routeError, area, 
         )}
         {open && (
           <InfoWindow
-            position={places[open.placeId].location!}
+            position={places[stopKey(open)].location!}
             pixelOffset={[0, -36]}
             onCloseClick={() => setOpenStop(null)}
-            headerContent={<strong>{places[open.placeId].name}</strong>}
+            headerContent={<strong>{places[stopKey(open)].name}</strong>}
           >
             <div className="info">
-              <div>{places[open.placeId].address}</div>
-              {statusLabel(places[open.placeId].businessStatus) && (
-                <div className="flag-text">{statusLabel(places[open.placeId].businessStatus)}</div>
+              <div>{places[stopKey(open)].address}</div>
+              {statusLabel(places[stopKey(open)].businessStatus) && (
+                <div className="flag-text">{statusLabel(places[stopKey(open)].businessStatus)}</div>
               )}
             </div>
           </InfoWindow>
@@ -117,7 +123,7 @@ function CrawlMapInner({ stops, places, route, routeUpdating, routeError, area, 
         <RouteLines route={route} />
         <MyLocationDot state={me} />
         <FitBounds
-          points={[...(meetAt ? [meetAt] : []), ...located.map((s) => places[s.placeId].location!)]}
+          points={[...(meetAt ? [meetAt] : []), ...located.map((s) => places[stopKey(s)].location!)]}
           area={stops.length === 0 && !meetAt ? area : null}
         />
       </Map>

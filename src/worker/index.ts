@@ -57,7 +57,8 @@ import {
   resolveReport,
 } from "./admin";
 import type { Env } from "./env";
-import { getPlace, getPlaceHours, isPlaceId, searchPlaces, suggestCities, suggestPlaces, walkingRoute } from "./google";
+import { openWalkingRoute } from "./walking";
+import { getPlace, getPlaceHours, isPlaceId, searchPlaces, suggestCities, walkingRoute } from "./google";
 import { HttpError, json, readJson } from "./http";
 import { getStats, isAdmin, requireAdmin } from "./stats";
 import { getGoogleQuotas } from "./googleCloud";
@@ -154,16 +155,6 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     const session = url.searchParams.get("session");
     const sessionToken = session && /^[A-Za-z0-9_-]{8,64}$/.test(session) ? session : null;
     return json({ cities: await suggestCities(env, q, country, sessionToken) });
-  }
-  if (path === "/api/places/anywhere" && method === "GET") {
-    // Any kind of place, for meeting points.
-    const q = (url.searchParams.get("q") ?? "").slice(0, 100);
-    const country = (url.searchParams.get("country") ?? "").toUpperCase() || null;
-    const session = url.searchParams.get("session");
-    const sessionToken = session && /^[A-Za-z0-9_-]{8,64}$/.test(session) ? session : null;
-    return json({
-      places: await suggestPlaces(env, q, country, parseBounds(url.searchParams.get("bias")), sessionToken),
-    });
   }
   if (path === "/api/places/hours" && method === "GET") {
     // Opening hours are Google's most expensive request, so they're asked for separately and only when shown.
@@ -511,7 +502,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
       await updateCrawl(request, env, slug, body);
       if ("name" in body) track("crawl_renamed");
       if ("countryCode" in body) track("crawl_area_changed");
-      if ("meetPlaceId" in body) track(body.meetPlaceId ? "meeting_point_set" : "meeting_point_removed");
+      if ("meeting" in body || "meetPlaceId" in body) {
+        const set = (body.meeting ?? body.meetPlaceId) as { venueSlug?: string } | null;
+        track(set ? (set.venueSlug ? "meeting_point_pub" : "meeting_point_pin") : "meeting_point_removed");
+      }
       if ("startsAt" in body) track(body.startsAt ? "start_time_set" : "start_time_cleared");
       return json(await getCrawl(request, env, slug));
     }
@@ -553,11 +547,24 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
       throw new HttpError(400, "Invalid stops");
     // No browser caching: the route changes whenever stops change (the Worker
     // still caches Google's answer per place sequence).
-    const { meetPlaceId, stops } = await getStopsForRoute(env, m[1], order, request);
+    const { meeting, stops, ownMap } = await getStopsForRoute(env, m[1], order, request);
     // The walk starts at the meeting point, if there is one, unless the group is
     // already under way (?meet=0, when skipping pubs they've been to).
-    const fromMeeting = meetPlaceId && stops.length && url.searchParams.get("meet") !== "0";
-    const waypoints = [...(fromMeeting ? [{ id: MEETING_POINT_ID, placeId: meetPlaceId }] : []), ...stops];
+    const fromMeeting = meeting && stops.length && url.searchParams.get("meet") !== "0";
+    const waypoints = [
+      ...(fromMeeting ? [{ id: MEETING_POINT_ID, placeId: meeting.placeId, location: meeting.location }] : []),
+      ...stops.map((s) => ({ id: s.id, placeId: s.placeId, location: s.venue?.location ?? null })),
+    ];
+    // Crawls made of our own pubs (and pins) get openrouteservice routes for our own map;
+    // anything with a Google place uses Google's routes on Google's map.
+    if (ownMap && waypoints.every((w) => w.location)) {
+      return json(
+        await openWalkingRoute(
+          env,
+          waypoints.map((w) => ({ id: w.id, location: w.location! })),
+        ),
+      );
+    }
     return json(await walkingRoute(env, waypoints));
   }
   if ((m = path.match(new RegExp(`^/api/crawls/${SLUG}/stops$`))) && method === "POST") {

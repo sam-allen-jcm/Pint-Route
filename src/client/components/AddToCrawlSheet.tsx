@@ -7,12 +7,13 @@ import { savedCrawls } from "../storage";
 
 interface Props {
   venueName: string;
-  placeId: string;
+  /** Our venue's address (its slug). */
+  venueSlug: string;
   onClose: () => void;
 }
 
 /** Pick one of your crawls to add this venue to, or start a new crawl with it. */
-export function AddToCrawlSheet({ venueName, placeId, onClose }: Props) {
+export function AddToCrawlSheet({ venueName, venueSlug, onClose }: Props) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [crawls, setCrawls] = useState<CrawlSummary[] | null>(null);
@@ -31,7 +32,7 @@ export function AddToCrawlSheet({ venueName, placeId, onClose }: Props) {
     setBusy(true);
     setError(null);
     try {
-      await api.addStop(slug, placeId, savedCrawls.token(slug));
+      await api.addStop(slug, { venueSlug }, savedCrawls.token(slug));
       navigate(`/c/${slug}`);
     } catch (err) {
       setError((err as Error).message);
@@ -52,7 +53,7 @@ export function AddToCrawlSheet({ venueName, placeId, onClose }: Props) {
       });
       savedCrawls.save(slug, name, editToken);
       // If adding the pub fails, still open the new crawl: it can be added from its Edit tab.
-      await api.addStop(slug, placeId, editToken).catch(() => undefined);
+      await api.addStop(slug, { venueSlug }, editToken).catch(() => undefined);
       navigate(`/c/${slug}?tab=edit`);
     } catch (err) {
       setError((err as Error).message);

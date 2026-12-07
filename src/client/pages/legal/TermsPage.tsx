@@ -137,7 +137,7 @@ export function TermsPage() {
         </li>
         <li>
           Pubs on public crawls are suggestions from other users. We don't check or endorse them, and their details come
-          from Google Maps.
+          from our pub guide or from Google Maps.
         </li>
       </ul>
 
@@ -161,7 +161,8 @@ export function TermsPage() {
 
       <h2>7. Google Maps</h2>
       <p>
-        {service} uses Google Maps Platform for maps, venue information and walking routes. By using these features you
+        {service} uses Google Maps Platform to search for places that aren't in our pub guide, for opening hours, and
+        for the maps and walking routes of crawls that include a place from Google Maps. By using these features you
         also agree to the{" "}
         <a href="https://maps.google.com/help/terms_maps/" target="_blank" rel="noreferrer">
           Google Maps/Google Earth Additional Terms of Service
@@ -175,6 +176,12 @@ export function TermsPage() {
           Google Privacy Policy
         </a>
         .
+      </p>
+
+      <p>
+        Other maps (pub pages, the pub map, and crawls made of pubs from our pub guide) use OpenStreetMap data, ©
+        OpenStreetMap contributors, shown by OpenFreeMap. Walking routes on those crawls come from openrouteservice.org
+        by HeiGIT. If a route can't be found, we show a straight line as a rough guide.
       </p>
 
       <h2>8. Our service</h2>

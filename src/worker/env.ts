@@ -29,6 +29,13 @@ export interface Env {
   GOOGLE_PLACES_BASE?: string;
   /** Optional: base URL of the Food Standards Agency ratings API (tests point it at a local copy). */
   FSA_API_BASE?: string;
+  /**
+   * Secret: openrouteservice API key (free account at openrouteservice.org), for walking routes on
+   * crawls made of our own pubs. Without it those routes are straight-line estimates.
+   */
+  ORS_API_KEY?: string;
+  /** Optional: base URL of openrouteservice (tests point it at a local copy). */
+  ORS_API_BASE?: string;
   /** Local development only: "true" prints unsent emails to the console. */
   DEV_LOG_EMAILS?: string;
 }

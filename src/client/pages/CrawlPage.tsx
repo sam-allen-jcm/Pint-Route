@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   MEETING_POINT_ID,
   type Crawl,
   type CrawlRoute,
+  type LatLng,
+  type MeetingPoint,
   type PlaceDetails,
   type PlaceHours,
-  type PlaceSummary,
   type RouteLeg,
   type Stop,
+  type StopVenue,
 } from "../../shared/types";
+import { stopKey, usesOwnMap } from "../../shared/crawlMap";
 import { api, ApiError } from "../api";
 import { AreaSheet } from "../components/AreaSheet";
 import { BurgerMenu, HeaderNav } from "../components/CrawlMenu";
@@ -32,6 +35,9 @@ import { formatDistance, formatDuration } from "../format";
 import { savedCrawls } from "../storage";
 import { useMediaQuery } from "../useMediaQuery";
 import { NotFound } from "./NotFound";
+
+// Our own map (MapLibre) is a big download, so it's only loaded for crawls that use it.
+const OpenCrawlMap = lazy(() => import("../components/OpenCrawlMap").then((m) => ({ default: m.OpenCrawlMap })));
 
 type Tab = "stops" | "map" | "edit";
 
@@ -128,10 +134,16 @@ export function CrawlPage() {
     load();
   }, [load]);
 
-  // ---- Fetch live place details for any stops we haven't loaded ----
-  const placeIds = useMemo(() => crawl?.stops.map((s) => s.placeId) ?? [], [crawl]);
+  // ---- Fetch live place details for stops that are only Google places ----
+  // Stops from our own directory carry their details (no Google call).
+  const googleIds = useMemo(
+    () => crawl?.stops.flatMap((s) => (!s.venue && s.placeId ? [s.placeId] : [])) ?? [],
+    [crawl],
+  );
+  // Every Google Place ID on the crawl (our venues linked to Google too), for opening hours.
+  const placeIds = useMemo(() => crawl?.stops.flatMap((s) => (s.placeId ? [s.placeId] : [])) ?? [], [crawl]);
   useEffect(() => {
-    const missing = [...new Set(placeIds)].filter((id) => !basePlaces[id]);
+    const missing = [...new Set(googleIds)].filter((id) => !basePlaces[id]);
     if (!missing.length) return;
     let cancelled = false;
     api
@@ -141,7 +153,7 @@ export function CrawlPage() {
     return () => {
       cancelled = true;
     };
-  }, [placeIds, basePlaces]);
+  }, [googleIds, basePlaces]);
 
   const needHours = hoursAsked || Boolean(crawl?.startsAt);
   useEffect(() => {
@@ -165,13 +177,17 @@ export function CrawlPage() {
     };
   }, [needHours, placeIds, hoursById]);
 
+  // Details per stop (keyed by stopKey): ours for directory pubs, Google's for the rest.
   const places = useMemo(() => {
     const out: Record<string, PlaceDetails> = {};
-    for (const [id, p] of Object.entries(basePlaces)) {
-      out[id] = hoursById[id] ? { ...p, ...hoursById[id], hoursLoaded: true } : p;
+    for (const stop of crawl?.stops ?? []) {
+      const base = stop.venue ? venueDetails(stop.venue) : stop.placeId ? basePlaces[stop.placeId] : undefined;
+      if (!base) continue;
+      const hours = stop.placeId ? hoursById[stop.placeId] : undefined;
+      out[stopKey(stop)] = hours ? { ...base, ...hours, hoursLoaded: true } : base;
     }
     return out;
-  }, [basePlaces, hoursById]);
+  }, [crawl, basePlaces, hoursById]);
 
   // ---- Skipping pubs already visited (or closed) ----
   // On by default once there's something to skip: the route then runs from the
@@ -179,7 +195,7 @@ export function CrawlPage() {
   const [skipDone, setSkipDone] = useState(true);
   const allStops = crawl?.stops ?? [];
   const isClosed = (stop: Stop) => {
-    const status = places[stop.placeId]?.businessStatus;
+    const status = places[stopKey(stop)]?.businessStatus;
     return status === "CLOSED_PERMANENTLY" || status === "CLOSED_TEMPORARILY";
   };
   const skippable = allStops.filter((st) => st.visitedOn || isClosed(st));
@@ -191,7 +207,7 @@ export function CrawlPage() {
 
   // ---- Walking route, refetched whenever the stops on screen change ----
   // Includes the meeting point (until the group is under way), so changing it refetches the route.
-  const meetId = crawl?.meetingPoint?.placeId ?? "";
+  const meetId = meetingKey(crawl?.meetingPoint ?? null);
   const fromMeeting = Boolean(meetId) && !(skipping && allStops.some((st) => st.visitedOn));
   const routeKey = `${fromMeeting ? meetId : ""}|${routeSeq.map((st) => st.id).join(",")}`;
   useEffect(() => {
@@ -246,7 +262,7 @@ export function CrawlPage() {
   const lastStopPlace =
     [...stops]
       .reverse()
-      .map((s) => places[s.placeId])
+      .map((s) => places[stopKey(s)])
       .find((p) => p?.location) ?? null;
   // Before any pubs are added, measure searches from the meeting point.
   const searchFrom = lastStopPlace
@@ -270,8 +286,8 @@ export function CrawlPage() {
     setCrawl((c) => (c ? { ...c, stops: next } : c));
   }
 
-  async function addPlace(place: PlaceSummary) {
-    const stop = await api.addStop(slug, place.id, editToken);
+  async function addPlace(what: { venueSlug: string } | { placeId: string }) {
+    const stop = await api.addStop(slug, what, editToken);
     setCrawl((c) => (c ? { ...c, stops: [...c.stops, stop] } : c));
   }
 
@@ -296,7 +312,7 @@ export function CrawlPage() {
   }
 
   async function remove(stop: Stop) {
-    const name = places[stop.placeId]?.name ?? "this pub";
+    const name = places[stopKey(stop)]?.name ?? "this pub";
     if (!confirm(`Remove ${name} from the crawl?`)) return;
     setStops(stops.filter((s) => s.id !== stop.id));
     await act((t) => api.removeStop(slug, stop.id, t));
@@ -345,12 +361,18 @@ export function CrawlPage() {
   const expectedLegs = Math.max(routeSeq.length - 1, 0) + (meeting && fromMeeting && routeSeq.length ? 1 : 0);
   /** Name/address/id for directions links. */
   const spot = (stop: Stop): Spot => {
-    const place = places[stop.placeId];
-    return { placeId: stop.placeId, name: place?.name ?? "", address: place?.address ?? "" };
+    const place = places[stopKey(stop)];
+    return {
+      placeId: stop.placeId,
+      name: place?.name ?? "",
+      address: place?.address ?? "",
+      location: place?.location ?? null,
+    };
   };
   const routeFresh = expectedLegs > 0 && currentLegs.length === expectedLegs;
   const shownRoute: CrawlRoute | null = route
     ? {
+        source: route.source,
         legs: currentLegs,
         distanceMeters: currentLegs.reduce((n, l) => n + l.distanceMeters, 0),
         durationSeconds: currentLegs.reduce((n, l) => n + l.durationSeconds, 0),
@@ -377,7 +399,7 @@ export function CrawlPage() {
       <StopCard
         stop={stop}
         index={i}
-        place={places[stop.placeId]}
+        place={places[stopKey(stop)]}
         canEdit={canEdit}
         canNote={canEdit && Boolean(user)}
         onUpdate={(patch) => updateStop(stop, patch)}
@@ -400,6 +422,11 @@ export function CrawlPage() {
                 <div className="meeting-label">Meeting point{start && ` · ${formatClock(start)}`}</div>
                 <h3 className="stop-name">{meeting.name}</h3>
                 {meeting.address && <div className="stop-address">{meeting.address}</div>}
+                {meeting.venueSlug && (
+                  <Link className="small-link" to={`/v/${meeting.venueSlug}`}>
+                    About this pub ›
+                  </Link>
+                )}
                 {meeting.googleMapsUri && (
                   <a className="small-link" href={meeting.googleMapsUri} target="_blank" rel="noreferrer">
                     Open in Google Maps ↗
@@ -414,7 +441,12 @@ export function CrawlPage() {
             leg={meetingLeg}
             failed={Boolean(routeError)}
             label="Walk to the first stop"
-            from={{ placeId: meeting.placeId, name: meeting.name, address: meeting.address }}
+            from={{
+              placeId: meeting.placeId,
+              name: meeting.name,
+              address: meeting.address,
+              location: meeting.location,
+            }}
             to={spot(routeSeq[0])}
           />
         )}
@@ -505,7 +537,12 @@ export function CrawlPage() {
           )}
         </>
       )}
-      {stops.length > 0 && <p className="attribution">Pub details from Google Maps</p>}
+      {stops.some((s) => !s.venue) && <p className="attribution">Some pub details from Google Maps</p>}
+      {stops.length > 0 && usesOwnMap(stops, meeting) && (
+        <p className="attribution">
+          Map © OpenStreetMap contributors · OpenFreeMap · Walking routes © openrouteservice.org by HeiGIT
+        </p>
+      )}
       {canEdit && !user && stops.length > 0 && (
         <p className="muted small center-text">
           <Link to={`/login?next=${encodeURIComponent(`/c/${slug}`)}`}>Log in</Link> to add notes to your stops.
@@ -534,11 +571,9 @@ export function CrawlPage() {
       <SearchPanel
         area={crawl.area}
         from={searchFrom}
-        addedPlaceIds={new Set(placeIds)}
+        added={new Set([...placeIds, ...stops.flatMap((s) => (s.venue ? [`v:${s.venue.slug}`] : []))])}
         stopCount={stops.length}
-        onAdd={async (p) => {
-          await addPlace(p);
-        }}
+        onAdd={addPlace}
       />
       <button className="text-btn danger center-self" onClick={deleteCrawl}>
         Delete this crawl
@@ -557,16 +592,23 @@ export function CrawlPage() {
     ...(canEdit ? [{ id: "edit" as const, icon: "✏️", label: "Edit crawl" }] : []),
   ];
 
-  const map = (
-    <CrawlMap
-      stops={stops}
-      places={places}
-      route={shownRoute}
-      routeUpdating={expectedLegs > 0 && !routeFresh && !routeError}
-      meetingPoint={meeting}
-      routeError={routeError}
-      area={crawl.area}
-    />
+  // Crawls made of our own pubs use our own map (OpenStreetMap) and routes; anything with a Google
+  // place keeps Google's map, as Google's terms require.
+  const mapProps = {
+    stops,
+    places,
+    route: shownRoute,
+    routeUpdating: expectedLegs > 0 && !routeFresh && !routeError,
+    meetingPoint: meeting,
+    routeError,
+    area: crawl.area,
+  };
+  const map = usesOwnMap(stops, meeting) ? (
+    <Suspense fallback={<div className="map-wrap map-loading muted">Loading map…</div>}>
+      <OpenCrawlMap {...mapProps} />
+    </Suspense>
+  ) : (
+    <CrawlMap {...mapProps} />
   );
 
   return (
@@ -690,6 +732,11 @@ export function CrawlPage() {
         <MeetingPointSheet
           crawl={crawl}
           editToken={editToken}
+          near={
+            crawl.meetingPoint?.location ??
+            stops.map((st) => places[stopKey(st)]?.location).find((l): l is LatLng => Boolean(l)) ??
+            null
+          }
           onSaved={(updated) => setCrawl(updated)}
           onClose={() => setEditingMeeting(false)}
         />
@@ -716,24 +763,56 @@ export function CrawlPage() {
   );
 }
 
-/** A place to give Google Maps for directions. */
+/** A place to give a maps app for directions. */
 interface Spot {
-  placeId: string;
+  placeId: string | null;
   name: string;
   address: string;
+  location: LatLng | null;
 }
 
-/** Google Maps walking directions between two places (opens the app on phones). */
+/**
+ * Walking directions between two places in Google Maps (opens the app on phones). Places without a
+ * Google ID (our pubs that aren't linked to Google, dropped pins) are given by their coordinates.
+ */
 function directionsUrl(from: Spot, to: Spot): string {
-  const params = new URLSearchParams({
-    api: "1",
-    origin: [from.name, from.address].filter(Boolean).join(", ") || from.placeId,
-    origin_place_id: from.placeId,
-    destination: [to.name, to.address].filter(Boolean).join(", ") || to.placeId,
-    destination_place_id: to.placeId,
-    travelmode: "walking",
-  });
+  const where = (s: Spot) =>
+    s.placeId
+      ? [s.name, s.address].filter(Boolean).join(", ") || s.placeId
+      : s.location
+        ? `${s.location.lat},${s.location.lng}`
+        : [s.name, s.address].filter(Boolean).join(", ");
+  const params = new URLSearchParams({ api: "1", origin: where(from), destination: where(to), travelmode: "walking" });
+  if (from.placeId) params.set("origin_place_id", from.placeId);
+  if (to.placeId) params.set("destination_place_id", to.placeId);
   return `https://www.google.com/maps/dir/?${params}`;
+}
+
+/** Display details for one of our venues, in the same shape as a Google place's. */
+function venueDetails(v: StopVenue): PlaceDetails {
+  return {
+    id: `v:${v.slug}`,
+    name: v.name,
+    address: v.address,
+    location: v.location,
+    businessStatus: v.closed ? "CLOSED_PERMANENTLY" : "OPERATIONAL",
+    typeLabel: null,
+    googleMapsUri: null,
+    photoUrl: v.photoUrl,
+    hoursLoaded: false,
+    openNow: null,
+    todayHours: null,
+    weekdayHours: [],
+    hours: null,
+  };
+}
+
+/** Changes whenever the meeting point does (so the route is refetched). */
+function meetingKey(m: MeetingPoint | null): string {
+  if (!m) return "";
+  return m.kind === "pin" && m.location
+    ? `pin:${m.location.lat},${m.location.lng}`
+    : `${m.kind}:${m.venueSlug ?? m.placeId}`;
 }
 
 function LegRow({

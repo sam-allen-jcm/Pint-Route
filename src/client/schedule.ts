@@ -1,3 +1,4 @@
+import { stopKey } from "../shared/crawlMap";
 import { addMinutes, parseStart, statusAt, type LocalTime, type OpenStatus } from "../shared/hours";
 import type { PlaceDetails, RouteLeg, Stop } from "../shared/types";
 
@@ -27,7 +28,7 @@ export function planArrivals(
   let t = addMinutes(start, Math.round((meetingLeg?.durationSeconds ?? 0) / 60));
   stops.forEach((stop, i) => {
     if (i > 0) t = addMinutes(t, minutesPerStop + Math.round((legAfter(i - 1)?.durationSeconds ?? 0) / 60));
-    out.push({ arrive: t, status: statusAt(places[stop.placeId]?.hours ?? null, t) });
+    out.push({ arrive: t, status: statusAt(places[stopKey(stop)]?.hours ?? null, t) });
   });
   return out;
 }

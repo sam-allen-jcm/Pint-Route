@@ -472,8 +472,8 @@ export async function searchVenues(env: Env, params: URLSearchParams): Promise<V
   const page = Math.min(Math.max(Number(params.get("page")) || 0, 0), 20);
   const nearMatch = (params.get("near") ?? "").match(/^(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)$/);
 
-  if (nearMatch) {
-    const near = { lat: Number(nearMatch[1]), lng: Number(nearMatch[2]) };
+  const near = nearMatch ? { lat: Number(nearMatch[1]), lng: Number(nearMatch[2]) } : null;
+  if (near && !q) {
     // A box of about 3 km around the point, then sorted by real distance.
     const dLat = 0.027;
     const dLng = dLat / Math.max(Math.cos((near.lat * Math.PI) / 180), 0.2);
@@ -524,8 +524,29 @@ export async function searchVenues(env: Env, params: URLSearchParams): Promise<V
   const match = words
     .map((w) => (w.length > 3 && w.endsWith("s") ? `("${w}"* OR "${w.slice(0, -1)}")` : `"${w}"*`))
     .join(" AND "); // FTS5 needs an explicit AND next to brackets
+  const ftsCols = "v.slug, v.name, v.kind, v.extra_kinds, v.town, v.town_slug, v.locality, v.postcode, v.lat, v.lng";
+  // With a point too (the crawl planner: "near the last pub"), matches within about 8 km come
+  // first, nearest first. If there are none, the whole country is searched as usual.
+  if (near && page === 0) {
+    const dLat = 0.072;
+    const dLng = dLat / Math.max(Math.cos((near.lat * Math.PI) / 180), 0.2);
+    const { results: close } = await env.DB.prepare(
+      `SELECT ${ftsCols} FROM venues_fts f JOIN venues v ON v.id = f.rowid
+       WHERE venues_fts MATCH ? AND v.status = 'active' AND ${kind.sql}
+         AND v.lat BETWEEN ? AND ? AND v.lng BETWEEN ? AND ?
+       LIMIT 200`,
+    )
+      .bind(match, ...kind.binds, near.lat - dLat, near.lat + dLat, near.lng - dLng, near.lng + dLng)
+      .all<VenueRow>();
+    if (close.length) {
+      const sorted = close
+        .map((r) => toSummary(r, near))
+        .sort((a, b) => (a.distanceMeters ?? 0) - (b.distanceMeters ?? 0));
+      return { venues: sorted.slice(0, PAGE_SIZE), nextPage: null };
+    }
+  }
   const { results } = await env.DB.prepare(
-    `SELECT v.slug, v.name, v.kind, v.extra_kinds, v.town, v.town_slug, v.locality, v.postcode, v.lat, v.lng
+    `SELECT ${ftsCols}
      FROM venues_fts f JOIN venues v ON v.id = f.rowid
      WHERE venues_fts MATCH ? AND v.status = 'active' AND ${kind.sql}
      ORDER BY bm25(venues_fts, 10.0, 3.0, 2.0, 1.0), v.name
@@ -584,7 +605,8 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
     ).bind(slugify(decoded), raw, ...binds, ...kind.binds),
     env.DB.prepare(
       `SELECT ${LIST_COLS},
-              (SELECT COUNT(DISTINCT s.crawl_id) FROM stops s WHERE s.place_id = venues.google_place_id) AS crawl_count,
+              (SELECT COUNT(DISTINCT s.crawl_id) FROM stops s
+               WHERE s.venue_id = venues.id OR (s.place_id = venues.google_place_id AND s.venue_id IS NULL)) AS crawl_count,
               (SELECT o.name FROM operators o WHERE o.id = venues.operator_id) AS operator_name,
               (SELECT o.kind FROM operators o WHERE o.id = venues.operator_id) AS operator_kind
        FROM venues WHERE ${where.sql} AND status = 'active' AND ${kind.sql}
@@ -1127,16 +1149,16 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
   // No Google details here: name, address and location are ours. Hours are fetched only when
   // someone taps "Opening times" (GET /api/places/hours), to keep Google costs down.
   const placeId = await linkToGoogle(env, v);
-  const { results: crawls } = placeId
-    ? await env.DB.prepare(
-        `SELECT DISTINCT c.slug, c.name, u.username
-         FROM stops s JOIN crawls c ON c.id = s.crawl_id JOIN users u ON u.id = c.owner_id
-         WHERE s.place_id = ? AND c.is_public = 1 AND u.email_verified_at IS NOT NULL
-         ORDER BY c.published_at DESC LIMIT 5`,
-      )
-        .bind(placeId)
-        .all<{ slug: string; name: string; username: string | null }>()
-    : { results: [] };
+  // Public crawls with this pub: added from our directory, or from Google before it was listed.
+  const { results: crawls } = await env.DB.prepare(
+    `SELECT DISTINCT c.slug, c.name, u.username, c.published_at
+     FROM stops s JOIN crawls c ON c.id = s.crawl_id JOIN users u ON u.id = c.owner_id
+     WHERE (s.venue_id = ? OR (s.place_id = ? AND s.venue_id IS NULL))
+       AND c.is_public = 1 AND u.email_verified_at IS NOT NULL
+     ORDER BY c.published_at DESC LIMIT 5`,
+  )
+    .bind(v.id, placeId ?? "")
+    .all<{ slug: string; name: string; username: string | null }>();
 
   return {
     ...toSummary(v),

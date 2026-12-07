@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import type { PlaceDetails, Stop } from "../../shared/types";
 import { formatClock, formatDay, openingsOn, type LocalTime } from "../../shared/hours";
 import type { StopTiming } from "../schedule";
@@ -73,6 +74,11 @@ export function StopCard({ stop, index, place, canEdit, canNote, onUpdate, timin
                 {place.todayHours && <span className="muted"> · Today {stripDay(place.todayHours)}</span>}
               </div>
             )}
+          {stop.venue && (
+            <Link className="small-link" to={`/v/${stop.venue.slug}`}>
+              About this pub ›
+            </Link>
+          )}
           {place?.googleMapsUri && (
             <a className="small-link" href={place.googleMapsUri} target="_blank" rel="noreferrer">
               Open in Google Maps ↗
