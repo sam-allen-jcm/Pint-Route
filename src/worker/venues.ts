@@ -25,6 +25,7 @@ import { google } from "./google";
 import { HttpError } from "./http";
 import { venuePhotos } from "./photos";
 import { editedColumn, isEdited, parseEdited, type EditableField } from "./venueFields";
+import { HELD } from "./venueReview";
 import { kindsColumn, nameSimilarity, parseVenue } from "./venueParse";
 
 const FSA_DEFAULT_BASE = "https://api.ratings.food.gov.uk";
@@ -228,10 +229,17 @@ export async function importAuthority(
 
   // Existing venues keep their link, Google match and any admin corrections.
   const { results: existing } = await env.DB.prepare(
-    "SELECT fsa_id, slug, name, town, edited_fields FROM venues WHERE fsa_authority_id = ?",
+    `SELECT fsa_id, slug, name, town, edited_fields, ${HELD} AS held FROM venues WHERE fsa_authority_id = ?`,
   )
     .bind(authorityId)
-    .all<{ fsa_id: number; slug: string; name: string; town: string | null; edited_fields: string | null }>();
+    .all<{
+      fsa_id: number;
+      slug: string;
+      name: string;
+      town: string | null;
+      edited_fields: string | null;
+      held: number;
+    }>();
   const known = new Map(existing.map((r) => [r.fsa_id, r]));
 
   const rows = establishments
@@ -258,7 +266,8 @@ export async function importAuthority(
   const relink = rows.filter((r) => {
     const old = known.get(r.fsaId);
     const edited = parseEdited(old?.edited_fields ?? null);
-    if (!old || edited.includes("name") || edited.includes("town")) return false;
+    // Not for names/towns an admin edited, or pubs they've checked (their changes wait for review).
+    if (!old || old.held || edited.includes("name") || edited.includes("town")) return false;
     const auto = slugify(`${old.name} ${old.town ?? ""}`);
     return old.slug === auto && slugify(`${r.name} ${r.town ?? ""}`) !== auto;
   });
@@ -288,22 +297,24 @@ export async function importAuthority(
   });
   for (let i = 0; i < slugUpdates.length; i += 50) await env.DB.batch(slugUpdates.slice(i, i + 50));
 
+  const keep = (field: EditableField) => `(${isEdited(field)} OR ${HELD})`;
   const upsert = env.DB.prepare(
     `INSERT INTO venues (slug, name, kind, address, town, town_slug, locality, region, postcode, outcode, local_authority,
                          lat, lng, fsa_id, fsa_authority_id, hygiene_rating, hygiene_rating_date, source, seen_at,
                          fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fsa', ?, ?, ?, ?, ?, ?)
      ON CONFLICT (fsa_id) DO UPDATE SET
-       -- Fields an admin has edited stay as they are; everything else follows the FSA.
-       name = CASE WHEN ${isEdited("name")} THEN venues.name ELSE excluded.name END,
+       -- Fields an admin has edited stay as they are. On pubs an admin has checked or published, the
+       -- FSA's changes wait in "To review" (its values are kept in fsa_*); everything else follows the FSA.
+       name = CASE WHEN ${keep("name")} THEN venues.name ELSE excluded.name END,
        kind = CASE WHEN ${isEdited("kind")} OR venues.verified = 1 THEN venues.kind ELSE excluded.kind END,
-       address = CASE WHEN ${isEdited("address")} THEN venues.address ELSE excluded.address END,
-       town = CASE WHEN ${isEdited("town")} THEN venues.town ELSE excluded.town END,
-       town_slug = CASE WHEN ${isEdited("town")} THEN venues.town_slug ELSE excluded.town_slug END,
-       locality = CASE WHEN ${isEdited("locality")} THEN venues.locality ELSE excluded.locality END,
+       address = CASE WHEN ${keep("address")} THEN venues.address ELSE excluded.address END,
+       town = CASE WHEN ${keep("town")} THEN venues.town ELSE excluded.town END,
+       town_slug = CASE WHEN ${keep("town")} THEN venues.town_slug ELSE excluded.town_slug END,
+       locality = CASE WHEN ${keep("locality")} THEN venues.locality ELSE excluded.locality END,
        region = excluded.region,
-       postcode = CASE WHEN ${isEdited("postcode")} THEN venues.postcode ELSE excluded.postcode END,
-       outcode = CASE WHEN ${isEdited("postcode")} THEN venues.outcode ELSE excluded.outcode END,
+       postcode = CASE WHEN ${keep("postcode")} THEN venues.postcode ELSE excluded.postcode END,
+       outcode = CASE WHEN ${keep("postcode")} THEN venues.outcode ELSE excluded.outcode END,
        fsa_changed_at = CASE WHEN venues.fsa_name IS NOT NULL AND (venues.fsa_name IS NOT excluded.fsa_name
            OR venues.fsa_address IS NOT excluded.fsa_address OR venues.fsa_town IS NOT excluded.fsa_town
            OR venues.fsa_postcode IS NOT excluded.fsa_postcode) THEN excluded.seen_at ELSE venues.fsa_changed_at END,
@@ -315,6 +326,7 @@ export async function importAuthority(
        seen_at = excluded.seen_at,
        -- Back on the register: reopen it, unless an admin closed it (e.g. from a visitor's report).
        status = CASE WHEN venues.status = 'closed' AND NOT ${isEdited("status")} THEN 'active' ELSE venues.status END,
+       fsa_gone_at = NULL,
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
   );
   const statements = rows.map((r) =>
@@ -364,13 +376,21 @@ export async function importAuthority(
     ).bind(authorityId),
   ]);
 
-  // Gone from the FSA's register: most likely closed.
-  const closed = await env.DB.prepare(
-    `UPDATE venues SET status = 'closed', fsa_changed_at = ?
-     WHERE fsa_authority_id = ? AND source = 'fsa' AND status = 'active' AND (seen_at IS NULL OR seen_at < ?)`,
-  )
-    .bind(started, authorityId, started)
-    .run();
+  // Gone from the FSA's register: most likely closed. Pubs an admin has checked or published wait in
+  // "To review" instead (fsa_gone_at; 'kept' once an admin chose "Keep open", so they aren't asked again).
+  const gone = "fsa_authority_id = ? AND source = 'fsa' AND status = 'active' AND (seen_at IS NULL OR seen_at < ?)";
+  const [, closed] = await env.DB.batch([
+    env.DB.prepare(`UPDATE venues SET fsa_gone_at = COALESCE(fsa_gone_at, ?) WHERE ${gone} AND ${HELD}`).bind(
+      started,
+      authorityId,
+      started,
+    ),
+    env.DB.prepare(`UPDATE venues SET status = 'closed', fsa_changed_at = ? WHERE ${gone} AND NOT ${HELD}`).bind(
+      started,
+      authorityId,
+      started,
+    ),
+  ]);
   const total = rows.length;
   await env.DB.prepare(
     `INSERT INTO fsa_imports (authority_id, name, venue_count, imported_at, region) VALUES (?, ?, ?, ?, ?)

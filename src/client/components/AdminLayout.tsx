@@ -4,6 +4,7 @@ import { useAuth } from "../auth";
 
 const TABS = [
   { to: "/admin", label: "Overview", end: true },
+  { to: "/admin/review", label: "To review" },
   { to: "/admin/pubs", label: "Pubs" },
   { to: "/admin/imports", label: "Imports" },
   { to: "/admin/users", label: "Users" },

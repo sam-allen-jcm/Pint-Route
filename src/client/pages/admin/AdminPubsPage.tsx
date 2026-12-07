@@ -109,7 +109,6 @@ export function AdminPubsPage() {
     <AdminLayout title={townInfo ? `Pubs in ${townInfo.name}` : "Pubs"}>
       {error && <p className="banner banner-error">{error}</p>}
       {!listing && <DataSources />}
-      {!listing && isAdmin && <VenueReports onChanged={() => undefined} />}
 
       <form
         className="admin-search"
@@ -223,8 +222,10 @@ export function DataSources() {
         <li>
           <span className="src-tag src-fsa">FSA</span> <strong>Food Standards Agency</strong>: name, address, village,
           town, postcode, map position and hygiene rating. <strong>Updated automatically every 30 days.</strong>{" "}
-          Anything you've edited (marked <span className="src-tag src-you">You</span>) is never overwritten; the rest
-          follows the FSA.
+          Anything you've edited (marked <span className="src-tag src-you">You</span>) is never overwritten. Pubs you
+          haven't checked follow the FSA; on pubs you've checked or published, the FSA's changes wait in{" "}
+          <Link to="/admin/review">To review</Link> for you to accept or keep yours (hygiene ratings and map positions
+          still update).
         </li>
         <li>
           <span className="src-tag src-google">Google</span> <strong>Google Maps</strong>: a suggestion of whether it's
@@ -246,7 +247,7 @@ export function DataSources() {
 }
 
 /** "Closed or changed?" reports from pub pages. */
-function VenueReports({ onChanged }: { onChanged: () => void }) {
+export function VenueReports({ onChanged }: { onChanged: () => void }) {
   const [reports, setReports] = useState<VenueReport[] | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);

@@ -58,6 +58,7 @@ import {
 } from "./admin";
 import type { Env } from "./env";
 import { openWalkingRoute } from "./walking";
+import { markReviewed, markTownReviewed, resolveChanges, resolveGone, reviewQueue } from "./venueReview";
 import { getPlace, getPlaceHours, isPlaceId, searchPlaces, suggestCities, walkingRoute } from "./google";
 import { HttpError, json, readJson } from "./http";
 import { getStats, isAdmin, requireAdmin } from "./stats";
@@ -313,6 +314,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     const admin = await requireAdmin(request, env);
     const body = await readJson(request);
     const slug = await adminUpdateVenue(env, m[1], body);
+    // The editor shows the FSA's version of each field, so editing counts as having seen it.
+    await markReviewed(env, slug).run();
     await audit(env, admin, "venue.edit", "venue", slug, slug === m[1] ? body : { ...body, previousSlug: m[1] });
     return json(await getVenue(env, slug, true));
   }
@@ -321,12 +324,36 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     const admin = await requireAdmin(request, env);
     const action = (await readJson(request)).action;
     await reviewVenue(env, admin.id, m[1], action);
+    if (action === "publish" || action === "keep_hidden") await markReviewed(env, m[1]).run();
     await audit(env, admin, `venue.${String(action)}`, "venue", m[1]);
     return json(await getVenue(env, m[1], true));
+  }
+  // ---- Admin: To review ----
+  if (path === "/api/admin/review" && method === "GET") {
+    await requireAdmin(request, env);
+    return json(await reviewQueue(env));
+  }
+  if ((m = path.match(/^\/api\/admin\/review\/([a-z0-9-]{1,100})$/)) && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    const result = await resolveChanges(env, m[1], await readJson(request));
+    await audit(env, admin, "venue.review_changes", "venue", result.slug, {
+      accepted: result.accepted,
+      kept: result.kept,
+      ...(result.slug === m[1] ? {} : { previousSlug: m[1] }),
+    });
+    return json(result);
+  }
+  if ((m = path.match(/^\/api\/admin\/review\/([a-z0-9-]{1,100})\/gone$/)) && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    const action = (await readJson(request)).action;
+    await resolveGone(env, m[1], action);
+    await audit(env, admin, action === "close" ? "venue.close" : "venue.keep_open", "venue", m[1]);
+    return json({ ok: true });
   }
   if ((m = path.match(/^\/api\/admin\/towns\/([a-z0-9-]{1,60})\/publish-confirmed$/)) && method === "POST") {
     const admin = await requireAdmin(request, env);
     const published = await publishConfirmed(env, admin.id, m[1]);
+    await markTownReviewed(env, m[1]).run();
     await audit(env, admin, "town.publish_confirmed", "town", m[1], { published });
     return json({ published });
   }

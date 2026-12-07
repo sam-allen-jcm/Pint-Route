@@ -588,3 +588,23 @@ export interface VenueAdminInfo {
   /** When the FSA's details last changed (or it closed): later than checkedAt = worth another look. */
   fsaChangedAt: string | null;
 }
+
+/** A detail the FSA can change on a pub (Admin → To review). */
+export type ReviewField = "name" | "address" | "town" | "locality" | "postcode";
+
+/** GET /api/admin/review: everything waiting for an admin's decision about the pub directory. */
+export interface ReviewQueue {
+  /** Checked or published pubs whose details the FSA has changed since an admin last looked. */
+  changes: {
+    slug: string;
+    name: string;
+    town: string | null;
+    published: boolean;
+    changedAt: string | null;
+    fields: { field: ReviewField; ours: string | null; fsa: string | null }[];
+  }[];
+  /** Checked or published pubs the FSA no longer lists. */
+  gone: { slug: string; name: string; town: string | null; since: string; published: boolean }[];
+  /** Towns with pubs nobody has checked yet. */
+  unchecked: { name: string; slug: string; count: number }[];
+}

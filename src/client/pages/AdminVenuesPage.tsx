@@ -165,7 +165,9 @@ export function AdminVenuesPage() {
         </p>
       </header>
 
-      <MergeCandidates key={mergeVersion} />
+      <p className="small muted" key={mergeVersion}>
+        Possible renames and takeovers found by an import wait in <Link to="/admin/review">To review</Link>.
+      </p>
 
       <div className="public-actions">
         <button
@@ -247,7 +249,7 @@ export function AdminVenuesPage() {
 
 /** Google finds with no FSA record: add them (typing the name and postcode) or dismiss them. */
 /** Possible renames or takeovers: a venue closed and a new FSA record appeared at the same place. */
-function MergeCandidates() {
+export function MergeCandidates() {
   const [merges, setMerges] = useState<MergeCandidate[] | null>(null);
   const [busy, setBusy] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -285,7 +287,8 @@ function MergeCandidates() {
       <p className="muted small">
         A venue has gone from the Food Standards Agency's register and a new one has appeared at the same place. If it's
         the same pub under a new name or owner, <strong>Merge</strong> keeps the old listing (its Google link, photos,
-        types and crawl history) with the new name and details, and the old web address keeps working.
+        types and crawl history) with the new record's details, and the old web address keeps working. Anything you
+        edited on the old listing, such as a name you set, stays as you had it.
       </p>
       {error && <p className="error small">{error}</p>}
       <ul className="admin-list">

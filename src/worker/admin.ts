@@ -21,6 +21,7 @@ import { HttpError } from "./http";
 import { createAdminVenue } from "./venueDiscovery";
 import { addEdited } from "./venueFields";
 import { forgetPlaceLists } from "./venues";
+import { reviewQueue, markReviewed } from "./venueReview";
 
 const PAGE = 50;
 const now = () => new Date().toISOString();
@@ -137,25 +138,14 @@ export async function overview(env: Env): Promise<AdminOverview> {
   const alerts: AdminOverview["alerts"] = [];
   if (c.open_reports)
     alerts.push({ level: "warn", text: `${c.open_reports} report(s) waiting`, link: "/admin/crawls" });
-  if (c.venue_reports) {
+  // Everything about the pub directory that needs a decision lives in Admin → To review.
+  const queue = await reviewQueue(env);
+  const toReview = c.venue_reports + c.merges + queue.changes.length + queue.gone.length;
+  if (toReview) {
     alerts.push({
       level: "warn",
-      text: `${c.venue_reports} "closed or changed" report(s) about pubs`,
-      link: "/admin/pubs",
-    });
-  }
-  if (c.merges) {
-    alerts.push({
-      level: "warn",
-      text: `${c.merges} possible rename(s) or takeover(s) to check`,
-      link: "/admin/imports",
-    });
-  }
-  if (c.changed) {
-    alerts.push({
-      level: "warn",
-      text: `${c.changed} checked pub(s) changed in the FSA data since you checked them`,
-      link: "/admin/pubs?status=changed",
+      text: `${toReview} pub ${toReview === 1 ? "issue" : "issues"} to review (changes from the FSA, closures, takeovers, reports)`,
+      link: "/admin/review",
     });
   }
   if (c.to_check) {
@@ -366,6 +356,9 @@ export async function bulkVenues(
         .bind(at, admin.id, ...chunk)
         .run();
       changed += res.meta.changes ?? 0;
+    }
+    if (body.action !== "unpublish") {
+      for (const slug of slugs) await markReviewed(env, slug).run();
     }
     await forgetPlaceLists(null);
     await audit(env, admin, `venue.bulk_${body.action}`, "venue", null, { count: changed, slugs: slugs.slice(0, 20) });

@@ -35,6 +35,8 @@ import type {
   Stop,
   User,
   MeetingInput,
+  ReviewField,
+  ReviewQueue,
 } from "../shared/types";
 
 export class ApiError extends Error {
@@ -154,6 +156,23 @@ export const api = {
   },
   adminPubs(params: URLSearchParams) {
     return request<{ venues: AdminVenueRow[]; total: number; nextPage: number | null }>(`/api/admin/pubs?${params}`);
+  },
+  /** Admin → To review: FSA changes, pubs the FSA no longer lists, towns with unchecked pubs. */
+  adminReview() {
+    return request<ReviewQueue>("/api/admin/review");
+  },
+  /** Use the FSA's new value for `accept`, keep ours for `keep`. */
+  adminResolveChanges(slug: string, accept: ReviewField[], keep: ReviewField[]) {
+    return request<{ slug: string }>(`/api/admin/review/${slug}`, {
+      method: "POST",
+      body: JSON.stringify({ accept, keep }),
+    });
+  },
+  adminResolveGone(slug: string, action: "close" | "keep_open") {
+    return request<{ ok: true }>(`/api/admin/review/${slug}/gone`, {
+      method: "POST",
+      body: JSON.stringify({ action }),
+    });
   },
   adminTowns() {
     return request<{ towns: { name: string; slug: string; total: number; listed: number; checked: number }[] }>(

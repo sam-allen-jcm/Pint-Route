@@ -3232,3 +3232,59 @@ a.admin-tile:hover {
 .venue-table .badge {
   white-space: nowrap;
 }
+
+/* ---- Admin: To review ---- */
+.review-list {
+  display: grid;
+  gap: 12px;
+}
+.review-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  background: var(--surface);
+}
+.review-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.review-diff {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.review-diff th,
+.review-diff td {
+  text-align: left;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+.review-diff thead th {
+  border-top: none;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.review-diff tbody th {
+  white-space: nowrap;
+  width: 1%;
+}
+.diff-ours {
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--red) 60%, transparent);
+}
+.diff-fsa {
+  font-weight: 600;
+}
+.review-towns {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}

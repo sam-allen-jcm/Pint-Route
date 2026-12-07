@@ -940,6 +940,10 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
       meeting point = one of our pubs or a named pin; such crawls use our MapLibre map and
       openrouteservice walking routes (saved per pair of points), with no Google calls. Mixed crawls
       keep Google's map. Owner: add the `ORS_API_KEY` secret
+- [x] **To review** (7 Dec): Admin → To review collects FSA changes to checked/published pubs (held
+      until you Use FSA's / Keep mine / edit), pubs the FSA no longer lists (Mark closed / Keep open),
+      possible takeovers, visitor reports and towns with unchecked pubs. Town pub lists are a table
+      with row and bulk actions; edited names survive re-imports and merges
 - [x] **Publish only what's checked** (7 Dec): nothing is public until an admin publishes it; FSA and
       Google only suggest. Per-town "publish everything Google confirmed" for quick launches
 - [x] **Simpler pub checking** (7 Dec): Admin → Pubs → town → one pub at a time, per-field sources

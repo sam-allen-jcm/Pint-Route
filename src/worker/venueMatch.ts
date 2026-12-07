@@ -6,6 +6,7 @@
 import type { Env } from "./env";
 import { getPlace } from "./google";
 import { isEdited } from "./venueFields";
+import { HELD } from "./venueReview";
 import { nameSimilarity } from "./venueParse";
 import {
   type FsaEstablishment,
@@ -208,9 +209,16 @@ export async function refreshMatchedVenues(env: Env, authorityId: number): Promi
     } catch (err) {
       // The FSA's API answers 404 for records it has removed: most likely closed.
       if (err instanceof Error && /\b404\b/.test(err.message)) {
-        await env.DB.prepare(`UPDATE venues SET status = 'closed' WHERE id = ? AND NOT ${isEdited("status")}`)
-          .bind(r.id)
-          .run();
+        // Checked or published pubs wait in "To review" instead of closing straight away.
+        await env.DB.batch([
+          env.DB.prepare(`UPDATE venues SET fsa_gone_at = COALESCE(fsa_gone_at, ?) WHERE id = ? AND ${HELD}`).bind(
+            new Date().toISOString(),
+            r.id,
+          ),
+          env.DB.prepare(
+            `UPDATE venues SET status = 'closed' WHERE id = ? AND NOT ${HELD} AND NOT ${isEdited("status")}`,
+          ).bind(r.id),
+        ]);
         closed++;
       }
     }
