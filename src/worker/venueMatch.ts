@@ -5,6 +5,7 @@
 
 import type { Env } from "./env";
 import { getPlace } from "./google";
+import { isEdited } from "./venueFields";
 import { nameSimilarity } from "./venueParse";
 import {
   type FsaEstablishment,
@@ -120,7 +121,7 @@ async function matchOne(
     await env.DB.batch([
       env.DB.prepare(
         `UPDATE venues SET google_place_id = ?, google_checked_at = ?, verified = 1, verified_at = ?,
-           kind = CASE WHEN admin_locked = 1 OR kind NOT IN ('club', 'other') THEN kind ELSE ? END
+           kind = CASE WHEN ${isEdited("kind")} OR kind NOT IN ('club', 'other') THEN kind ELSE ? END
          WHERE id = ?`,
       ).bind(find.place_id, now, now, find.kind, existing.id),
       env.DB.prepare("DELETE FROM google_candidates WHERE place_id = ?").bind(find.place_id),
@@ -145,8 +146,9 @@ async function matchOne(
     env.DB.prepare(
       `INSERT INTO venues (slug, name, kind, address, town, town_slug, locality, region, postcode, outcode,
                            local_authority, lat, lng, fsa_id, fsa_authority_id, hygiene_rating, hygiene_rating_date,
-                           google_place_id, google_checked_at, verified, verified_at, source, seen_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'fsa_match', ?)`,
+                           google_place_id, google_checked_at, verified, verified_at, source, seen_at,
+                           fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 'fsa_match', ?, ?, ?, ?, ?, ?)`,
     ).bind(
       slug,
       v.name,
@@ -169,6 +171,11 @@ async function matchOne(
       now,
       now,
       now,
+      v.name,
+      v.address,
+      v.town,
+      v.locality,
+      v.postcode,
     ),
     env.DB.prepare("DELETE FROM google_candidates WHERE place_id = ?").bind(find.place_id),
   ]);
@@ -201,7 +208,9 @@ export async function refreshMatchedVenues(env: Env, authorityId: number): Promi
     } catch (err) {
       // The FSA's API answers 404 for records it has removed: most likely closed.
       if (err instanceof Error && /\b404\b/.test(err.message)) {
-        await env.DB.prepare("UPDATE venues SET status = 'closed' WHERE id = ? AND admin_locked = 0").bind(r.id).run();
+        await env.DB.prepare(`UPDATE venues SET status = 'closed' WHERE id = ? AND NOT ${isEdited("status")}`)
+          .bind(r.id)
+          .run();
         closed++;
       }
     }

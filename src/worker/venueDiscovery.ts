@@ -12,6 +12,7 @@ import type { Env } from "./env";
 import { getPlace, google } from "./google";
 import { HttpError } from "./http";
 import { googleExtraKinds, googleKind, kindsColumn, nameSimilarity, SEARCH_TYPES } from "./venueParse";
+import { isEdited } from "./venueFields";
 import { forgetPlaceLists, metres, normalisePostcode, slugify } from "./venues";
 
 export interface Box {
@@ -128,8 +129,8 @@ export async function discoverCell(
       matched++;
       await env.DB.prepare(
         `UPDATE venues SET google_place_id = ?, google_checked_at = ?, verified = 1, verified_at = ?,
-           kind = CASE WHEN admin_locked = 1 THEN kind ELSE ? END,
-           extra_kinds = CASE WHEN admin_locked = 1 THEN extra_kinds ELSE ? END
+           kind = CASE WHEN ${isEdited("kind")} THEN kind ELSE ? END,
+           extra_kinds = CASE WHEN ${isEdited("kind")} THEN extra_kinds ELSE ? END
          WHERE id = ?`,
       )
         .bind(p.id, now, now, kind, extra, best.v.id)
@@ -161,7 +162,8 @@ export async function finishDiscovery(
   if (!/^\d{4}-\d{2}-\d{2}T/.test(startedAt)) throw new HttpError(400, "Invalid start time");
   const hidden = await env.DB.prepare(
     `UPDATE venues SET verified = 0
-     WHERE fsa_authority_id = ? AND admin_locked = 0 AND (verified_at IS NULL OR verified_at < ?)`,
+     WHERE fsa_authority_id = ? AND NOT ${isEdited("status")} AND NOT ${isEdited("kind")}
+       AND (verified_at IS NULL OR verified_at < ?)`,
   )
     .bind(authorityId, startedAt)
     .run();
@@ -249,8 +251,8 @@ export async function createAdminVenue(
   await env.DB.prepare(
     `INSERT INTO venues (slug, name, kind, address, town, town_slug, locality, region, postcode, outcode, local_authority,
                          lat, lng, fsa_authority_id, google_place_id, google_checked_at, verified, verified_at,
-                         admin_locked, source)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, 'admin')`,
+                         admin_locked, edited_fields, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 1, ',name,kind,address,town,locality,postcode,status,', 'admin')`,
   )
     .bind(
       slug,

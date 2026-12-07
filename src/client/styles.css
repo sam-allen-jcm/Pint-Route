@@ -2898,3 +2898,150 @@ a.admin-tile:hover {
     color: #8fd1ae;
   }
 }
+
+/* ---------- going through a town's pubs ---------- */
+.check-progress {
+  display: block;
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+  max-width: 220px;
+}
+.check-progress span {
+  display: block;
+  height: 100%;
+  background: var(--sign-green);
+}
+.check-row {
+  gap: 10px;
+}
+.check-mark {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+.check-mark.done {
+  background: var(--sign-green);
+  border-color: var(--sign-green);
+  color: #fff;
+}
+.data-sources summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.data-sources ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+.src-tag {
+  display: inline-block;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  vertical-align: 0.1em;
+}
+.src-fsa {
+  border-color: #6b8fb5;
+  color: #3f6690;
+}
+.src-google {
+  border-color: var(--brass);
+  color: var(--amber-ink);
+}
+.src-you {
+  border-color: var(--sign-green);
+  color: var(--sign-green);
+}
+@media (prefers-color-scheme: dark) {
+  .src-fsa {
+    color: #9dbfe3;
+  }
+  .src-google {
+    color: var(--amber);
+  }
+  .src-you {
+    border-color: #4f9a76;
+    color: #8fd1ae;
+  }
+}
+.field-list {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+.field-row {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.field-row:last-child {
+  border-bottom: 0;
+}
+.field-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.field-row-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.field-row-show {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.fsa-differs {
+  margin: 4px 0 0;
+}
+.listing-card {
+  border-left: 5px solid var(--line);
+}
+.listing-card.is-listed {
+  border-left-color: var(--sign-green);
+}
+.listing-card p {
+  margin: 4px 0 0;
+}
+.check-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  margin: 0 -4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  z-index: 5;
+}
+.pub-check {
+  max-width: 640px;
+}
+.admin-edit-link {
+  margin-top: 16px;
+}
+.pub-check .photo-admin {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}

@@ -6,7 +6,6 @@ import { useAuth } from "../auth";
 import { AddToCrawlSheet } from "../components/AddToCrawlSheet";
 import { SiteFooter } from "../components/SiteFooter";
 import { TopNav } from "../components/TopNav";
-import { VenueAdminPanel } from "../components/VenueAdminPanel";
 import { VenueMap } from "../components/VenueMap";
 import { VenueGallery } from "../components/VenueGallery";
 import { VenueReportButton } from "../components/ReportSheet";
@@ -236,13 +235,13 @@ export function VenuePage() {
       </section>
 
       {isAdmin && (
-        <VenueAdminPanel
-          venue={venue}
-          onSaved={(v) => {
-            setVenue(v);
-            if (v.slug !== slug) navigate(`/v/${v.slug}`, { replace: true });
-          }}
-        />
+        <p className="banner admin-edit-link">
+          Admin: {venue.listed ? "listed" : venue.hidden ? "hidden" : "not listed"}
+          {venue.admin?.checkedAt ? " · checked ✓" : ""} ·{" "}
+          <Link to={`/admin/pubs/${venue.slug}${venue.townSlug ? `?town=${venue.townSlug}` : ""}`}>
+            Edit this pub ›
+          </Link>
+        </p>
       )}
 
       <p className="muted small venue-claim">

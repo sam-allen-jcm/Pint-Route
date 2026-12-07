@@ -371,6 +371,11 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   Google-checked again. Renames/takeovers (a venue closed + a new FSA record at the same postcode or
   within 40 m) are listed in Admin → Imports to **Merge** or dismiss. Pub pages have a
   **"Closed or changed? Tell us"** link; reports appear in Admin → Pubs (Fixed / Dismiss / Mark closed).
+- **Checking pubs (Admin → Pubs):** pick a town ("34 of 94 checked"), then go through its pubs one at
+  a time (`/admin/pubs/:slug?town=…`). Each field shows where it came from (**FSA**, **Google**, **You**)
+  and has its own Edit; an edit locks only that field (`edited_fields`), so the FSA keeps updating the
+  rest, and **Use FSA's** puts a field back. **✓ Checked** marks it and moves to the next unchecked pub.
+  Fields marked edited that match the FSA exactly are unmarked after each import.
 - **Previous names** (`venue_names`): added automatically on a merge, when an admin renames with
   "It changed its name" ticked, or typed in the editor. Shown as "Previously known as…" and matched
   by search ("formerly …" on the result).
@@ -466,6 +471,8 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 | `POST /api/me/delete` | session | `{ password }`, deletes the account and everything in it |
 | `GET /api/community?sort=top\|new&country=&q=&page=` | – | Public crawls |
 | `GET /api/venues?q=\|near=lat,lng&kind=&page=` | – | Search the pub directory (our data only) |
+| `GET /api/admin/towns` | admin | Every town with venues: total, listed, checked |
+| `POST /api/admin/venues/:slug/check` | admin | `{ checked }` marks a venue as checked |
 | `GET /api/operators` | – | Pub companies, breweries and "Independent" (for the editor) |
 | `GET /api/venues/regions` | – | Regions with venue and town counts |
 | `GET /api/venues/towns?region=` | – | Towns (all, or in one region) with counts and council, for browsing |

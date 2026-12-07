@@ -154,6 +154,17 @@ export const api = {
   adminPubs(params: URLSearchParams) {
     return request<{ venues: AdminVenueRow[]; total: number; nextPage: number | null }>(`/api/admin/pubs?${params}`);
   },
+  adminTowns() {
+    return request<{ towns: { name: string; slug: string; total: number; listed: number; checked: number }[] }>(
+      "/api/admin/towns",
+    ).then((r) => r.towns);
+  },
+  adminCheckVenue(slug: string, checked: boolean) {
+    return request<{ ok: true }>(`/api/admin/venues/${slug}/check`, {
+      method: "POST",
+      body: JSON.stringify({ checked }),
+    });
+  },
   adminAddPub(body: Record<string, string>) {
     return request<{ slug: string }>("/api/admin/pubs", { method: "POST", body: JSON.stringify(body) });
   },
@@ -260,7 +271,7 @@ export const api = {
     return request<TownsResult>(`/api/venues/towns${region ? `?region=${encodeURIComponent(region)}` : ""}`);
   },
   /** Admin: correct a venue (name, type, hidden). The correction survives re-imports. */
-  adminUpdateVenue(slug: string, patch: { name?: string; kind?: string; hidden?: boolean }) {
+  adminUpdateVenue(slug: string, patch: Record<string, unknown>) {
     return request<VenueDetails>(`/api/admin/venues/${slug}`, { method: "PATCH", body: JSON.stringify(patch) });
   },
   /** Admin: upload one photo (already resized and re-encoded by preparePhoto). */

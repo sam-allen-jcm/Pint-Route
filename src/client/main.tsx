@@ -14,6 +14,7 @@ import { AdminVenuesPage } from "./pages/AdminVenuesPage";
 import { AdminCrawlsPage } from "./pages/admin/AdminCrawlsPage";
 import { AdminLogPage, AdminOverviewPage } from "./pages/admin/AdminOverviewPage";
 import { AdminPubsPage } from "./pages/admin/AdminPubsPage";
+import { AdminPubPage } from "./pages/admin/AdminPubPage";
 import { AdminUserPage, AdminUsersPage } from "./pages/admin/AdminUsersPage";
 import { RegionPage } from "./pages/RegionPage";
 import { VenueMapPage } from "./pages/VenueMapPage";
@@ -46,6 +47,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/v/:slug" element={<VenuePage />} />
           <Route path="/admin" element={<AdminOverviewPage />} />
           <Route path="/admin/pubs" element={<AdminPubsPage />} />
+          <Route path="/admin/pubs/:slug" element={<AdminPubPage />} />
           <Route path="/admin/imports" element={<AdminVenuesPage />} />
           <Route path="/admin/venues" element={<Navigate to="/admin/imports" replace />} />
           <Route path="/admin/users" element={<AdminUsersPage />} />

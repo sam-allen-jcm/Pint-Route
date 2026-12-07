@@ -322,6 +322,8 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   previousNames: string[];
   /** Pub company, brewery or independent, when known. */
   operator: Operator | null;
+  /** Admins only. */
+  admin?: VenueAdminInfo;
   /** For the "More pubs in <town>" link. */
   townSlug: string | null;
   region: string | null;
@@ -414,6 +416,7 @@ export interface AdminOverview {
 }
 
 export interface AdminVenueRow {
+  checkedAt: string | null;
   slug: string;
   name: string;
   kind: VenueKind;
@@ -517,4 +520,27 @@ export interface MergeCandidate {
   distance: number | null;
   old: { slug: string; name: string; address: string; status: string; since: string };
   new: { slug: string; name: string; address: string; status: string; since: string };
+}
+
+/** Admins only: where a venue's details came from, for the pub editor. */
+export interface VenueAdminInfo {
+  /** active | hidden | closed */
+  status: string;
+  /** fsa (FSA pub list) | fsa_match (FSA, another category) | admin (added by hand) */
+  source: string;
+  /** 1 = listed by Google or an admin, 0 = Google didn't confirm it, null = not checked yet */
+  verified: number | null;
+  googleLinked: boolean;
+  /** Fields an admin has changed: these are kept when the FSA data is updated. */
+  edited: ("name" | "kind" | "address" | "town" | "locality" | "postcode" | "status")[];
+  /** What the FSA itself has (refreshed on every update), or null if not known yet. */
+  fsa: {
+    name: string;
+    address: string | null;
+    town: string | null;
+    locality: string | null;
+    postcode: string | null;
+  } | null;
+  checkedAt: string | null;
+  checkedBy: string | null;
 }

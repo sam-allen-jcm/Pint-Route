@@ -13,6 +13,7 @@ import type {
   VenueSearchResult,
   Operator,
   RegionSummary,
+  VenueAdminInfo,
   TownSummary,
   TownsResult,
   VenueMapResult,
@@ -23,6 +24,7 @@ import type { Env } from "./env";
 import { google } from "./google";
 import { HttpError } from "./http";
 import { venuePhotos } from "./photos";
+import { editedColumn, isEdited, parseEdited, type EditableField } from "./venueFields";
 import { kindsColumn, nameSimilarity, parseVenue } from "./venueParse";
 
 const FSA_DEFAULT_BASE = "https://api.ratings.food.gov.uk";
@@ -226,10 +228,10 @@ export async function importAuthority(
 
   // Existing venues keep their link, Google match and any admin corrections.
   const { results: existing } = await env.DB.prepare(
-    "SELECT fsa_id, slug, name, town, admin_locked FROM venues WHERE fsa_authority_id = ?",
+    "SELECT fsa_id, slug, name, town, edited_fields FROM venues WHERE fsa_authority_id = ?",
   )
     .bind(authorityId)
-    .all<{ fsa_id: number; slug: string; name: string; town: string | null; admin_locked: number }>();
+    .all<{ fsa_id: number; slug: string; name: string; town: string | null; edited_fields: string | null }>();
   const known = new Map(existing.map((r) => [r.fsa_id, r]));
 
   const rows = establishments
@@ -255,7 +257,8 @@ export async function importAuthority(
   // has locked stay as they are.
   const relink = rows.filter((r) => {
     const old = known.get(r.fsaId);
-    if (!old || old.admin_locked) return false;
+    const edited = parseEdited(old?.edited_fields ?? null);
+    if (!old || edited.includes("name") || edited.includes("town")) return false;
     const auto = slugify(`${old.name} ${old.town ?? ""}`);
     return old.slug === auto && slugify(`${r.name} ${r.town ?? ""}`) !== auto;
   });
@@ -287,24 +290,28 @@ export async function importAuthority(
 
   const upsert = env.DB.prepare(
     `INSERT INTO venues (slug, name, kind, address, town, town_slug, locality, region, postcode, outcode, local_authority,
-                         lat, lng, fsa_id, fsa_authority_id, hygiene_rating, hygiene_rating_date, source, seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fsa', ?)
+                         lat, lng, fsa_id, fsa_authority_id, hygiene_rating, hygiene_rating_date, source, seen_at,
+                         fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fsa', ?, ?, ?, ?, ?, ?)
      ON CONFLICT (fsa_id) DO UPDATE SET
-       name = CASE WHEN venues.admin_locked = 1 THEN venues.name ELSE excluded.name END,
-       kind = CASE WHEN venues.admin_locked = 1 OR venues.verified = 1 THEN venues.kind ELSE excluded.kind END,
-       address = CASE WHEN venues.admin_locked = 1 THEN venues.address ELSE excluded.address END,
-       town = CASE WHEN venues.admin_locked = 1 THEN venues.town ELSE excluded.town END,
-       town_slug = CASE WHEN venues.admin_locked = 1 THEN venues.town_slug ELSE excluded.town_slug END,
-       locality = CASE WHEN venues.admin_locked = 1 THEN venues.locality ELSE excluded.locality END,
+       -- Fields an admin has edited stay as they are; everything else follows the FSA.
+       name = CASE WHEN ${isEdited("name")} THEN venues.name ELSE excluded.name END,
+       kind = CASE WHEN ${isEdited("kind")} OR venues.verified = 1 THEN venues.kind ELSE excluded.kind END,
+       address = CASE WHEN ${isEdited("address")} THEN venues.address ELSE excluded.address END,
+       town = CASE WHEN ${isEdited("town")} THEN venues.town ELSE excluded.town END,
+       town_slug = CASE WHEN ${isEdited("town")} THEN venues.town_slug ELSE excluded.town_slug END,
+       locality = CASE WHEN ${isEdited("locality")} THEN venues.locality ELSE excluded.locality END,
        region = excluded.region,
-       postcode = CASE WHEN venues.admin_locked = 1 THEN venues.postcode ELSE excluded.postcode END,
-       outcode = CASE WHEN venues.admin_locked = 1 THEN venues.outcode ELSE excluded.outcode END,
+       postcode = CASE WHEN ${isEdited("postcode")} THEN venues.postcode ELSE excluded.postcode END,
+       outcode = CASE WHEN ${isEdited("postcode")} THEN venues.outcode ELSE excluded.outcode END,
+       fsa_name = excluded.fsa_name, fsa_address = excluded.fsa_address, fsa_town = excluded.fsa_town,
+       fsa_locality = excluded.fsa_locality, fsa_postcode = excluded.fsa_postcode,
        local_authority = excluded.local_authority,
        lat = excluded.lat, lng = excluded.lng, fsa_authority_id = excluded.fsa_authority_id,
        hygiene_rating = excluded.hygiene_rating, hygiene_rating_date = excluded.hygiene_rating_date,
        seen_at = excluded.seen_at,
        -- Back on the register: reopen it, unless an admin closed it (e.g. from a visitor's report).
-       status = CASE WHEN venues.status = 'closed' AND venues.admin_locked = 0 THEN 'active' ELSE venues.status END,
+       status = CASE WHEN venues.status = 'closed' AND NOT ${isEdited("status")} THEN 'active' ELSE venues.status END,
        updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
   );
   const statements = rows.map((r) =>
@@ -327,9 +334,32 @@ export async function importAuthority(
       r.rating,
       r.ratingDate,
       started,
+      r.name,
+      r.address,
+      r.town,
+      r.locality,
+      r.postcode,
     ),
   );
   for (let i = 0; i < statements.length; i += 50) await env.DB.batch(statements.slice(i, i + 50));
+
+  // A field marked as edited that matches the FSA exactly isn't really an edit (e.g. pubs locked as a
+  // whole by older edits): unmark it, so it follows the FSA again.
+  const unmark = (field: EditableField, column: string) =>
+    env.DB.prepare(
+      `UPDATE venues SET edited_fields = replace(edited_fields, ',${field},', ',')
+       WHERE fsa_authority_id = ? AND ${isEdited(field)} AND fsa_name IS NOT NULL AND ${column} IS fsa_${column}`,
+    ).bind(authorityId);
+  await env.DB.batch([
+    unmark("name", "name"),
+    unmark("address", "address"),
+    unmark("town", "town"),
+    unmark("locality", "locality"),
+    unmark("postcode", "postcode"),
+    env.DB.prepare(
+      "UPDATE venues SET edited_fields = NULL, admin_locked = 0 WHERE fsa_authority_id = ? AND edited_fields = ','",
+    ).bind(authorityId),
+  ]);
 
   // Gone from the FSA's register: most likely closed.
   const closed = await env.DB.prepare(
@@ -681,16 +711,64 @@ export async function adminUpdateVenue(
     newOperator?: unknown;
     previousNames?: unknown;
     keepOldName?: unknown;
+    /** Fields to put back to the FSA's version (and stop treating as edited). */
+    resetFields?: unknown;
   },
 ): Promise<string> {
-  const current = await env.DB.prepare("SELECT id, slug, name, town FROM venues WHERE slug = ?")
+  const current = await env.DB.prepare(
+    `SELECT id, slug, name, town, edited_fields, fsa_name, fsa_address, fsa_town, fsa_locality, fsa_postcode
+     FROM venues WHERE slug = ?`,
+  )
     .bind(slug)
-    .first<{ id: number; slug: string; name: string; town: string | null }>();
+    .first<{
+      id: number;
+      slug: string;
+      name: string;
+      town: string | null;
+      edited_fields: string | null;
+      fsa_name: string | null;
+      fsa_address: string | null;
+      fsa_town: string | null;
+      fsa_locality: string | null;
+      fsa_postcode: string | null;
+    }>();
   if (!current) throw new HttpError(404, "We couldn't find that venue");
   let newName = current.name;
   let newTown = current.town;
   const sets: string[] = [];
   const values: unknown[] = [];
+  // Which fields this change edits (kept on re-import) or puts back to the FSA's version.
+  const touched = new Set<EditableField>();
+  const reset = new Set<EditableField>();
+  if (body.resetFields !== undefined) {
+    if (!Array.isArray(body.resetFields)) throw new HttpError(400, "Invalid fields");
+    for (const f of body.resetFields) {
+      if (f === "name") {
+        if (!current.fsa_name)
+          throw new HttpError(400, "We don't have the FSA's version yet: it appears after the next update");
+        newName = current.fsa_name;
+        sets.push("name = ?");
+        values.push(current.fsa_name);
+      } else if (f === "address") {
+        sets.push("address = ?");
+        values.push(current.fsa_address ?? "");
+      } else if (f === "town") {
+        newTown = current.fsa_town;
+        sets.push("town = ?", "town_slug = ?");
+        values.push(current.fsa_town, current.fsa_town ? slugify(current.fsa_town) : null);
+      } else if (f === "locality") {
+        sets.push("locality = ?");
+        values.push(current.fsa_locality);
+      } else if (f === "postcode") {
+        const { postcode, outcode } = normalisePostcode(current.fsa_postcode);
+        sets.push("postcode = ?", "outcode = ?");
+        values.push(postcode, outcode);
+      } else {
+        throw new HttpError(400, "That field can't be reset");
+      }
+      reset.add(f);
+    }
+  }
   const text = (v: unknown, max: number, label: string): string | null => {
     if (typeof v !== "string") throw new HttpError(400, `Invalid ${label}`);
     const t = v.trim().replace(/\s+/g, " ");
@@ -698,22 +776,26 @@ export async function adminUpdateVenue(
     return t || null;
   };
   if (body.address !== undefined) {
+    touched.add("address");
     sets.push("address = ?");
     values.push(text(body.address, 200, "Address") ?? "");
   }
   if (body.town !== undefined) {
     const town = text(body.town, 60, "Town");
     newTown = town;
+    touched.add("town");
     sets.push("town = ?", "town_slug = ?");
     values.push(town, town ? slugify(town) : null);
   }
   if (body.locality !== undefined) {
+    touched.add("locality");
     sets.push("locality = ?");
     values.push(text(body.locality, 60, "Village or area"));
   }
   if (body.postcode !== undefined) {
     const { postcode, outcode } = normalisePostcode(text(body.postcode, 10, "Postcode"));
     if (body.postcode && !outcode) throw new HttpError(400, "Enter a valid UK postcode");
+    touched.add("postcode");
     sets.push("postcode = ?", "outcode = ?");
     values.push(postcode, outcode);
   }
@@ -721,12 +803,14 @@ export async function adminUpdateVenue(
     const name = body.name.trim().replace(/\s+/g, " ");
     if (!name || name.length > 100) throw new HttpError(400, "Enter a name (up to 100 characters)");
     newName = name;
+    touched.add("name");
     sets.push("name = ?");
     values.push(name);
   }
   if (typeof body.kind === "string") {
     if (!["pub", "bar", "taproom", "nightclub", "club", "other"].includes(body.kind))
       throw new HttpError(400, "Unknown kind");
+    touched.add("kind");
     sets.push("kind = ?");
     values.push(body.kind);
     // Marking it as a pub, bar, taproom or nightclub approves it for the directory.
@@ -755,10 +839,12 @@ export async function adminUpdateVenue(
     if (!Array.isArray(body.extraKinds) || !body.extraKinds.every((k) => DRINKING_KINDS.includes(k))) {
       throw new HttpError(400, "Unknown extra type");
     }
+    touched.add("kind");
     sets.push("extra_kinds = ?");
     values.push(kindsColumn([...new Set(body.extraKinds as string[])]));
   }
   if (typeof body.hidden === "boolean") {
+    touched.add("status");
     sets.push("status = ?");
     values.push(body.hidden ? "hidden" : "active");
     // Showing a venue is an admin's approval: it's listed even if Google didn't confirm it.
@@ -831,12 +917,16 @@ export async function adminUpdateVenue(
     sets.push("slug = ?");
     values.push(newSlug);
   }
-  // Edits to imported fields are locked so re-imports keep them; setting only the owner isn't.
-  const lock = sets.some((x) => !x.startsWith("operator_id") && !x.startsWith("slug"));
+  // Only the fields edited here are kept on re-import; the rest keep following the FSA.
+  const edited = new Set(parseEdited(current.edited_fields));
+  touched.forEach((f) => edited.add(f));
+  reset.forEach((f) => edited.delete(f));
+  const editedCol = editedColumn(edited);
+  sets.push("edited_fields = ?", "admin_locked = ?");
+  values.push(editedCol, editedCol ? 1 : 0);
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE venues SET ${sets.join(", ")}, admin_locked = ${lock ? 1 : "admin_locked"},
-         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+      `UPDATE venues SET ${sets.join(", ")}, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
     ).bind(...values, current.id),
     ...redirectStatements(env, current.slug, newSlug),
     ...nameStatements,
@@ -911,6 +1001,53 @@ async function venueExtras(
   };
 }
 
+/** Admins only: where each field came from, the FSA's own version, and whether it's been checked. */
+async function adminInfo(env: Env, v: VenueRow): Promise<VenueAdminInfo> {
+  const row = v as VenueRow & {
+    edited_fields: string | null;
+    fsa_name: string | null;
+    fsa_address: string | null;
+    fsa_town: string | null;
+    fsa_locality: string | null;
+    fsa_postcode: string | null;
+    checked_at: string | null;
+    checked_by: number | null;
+    source: string;
+  };
+  const checker = row.checked_by
+    ? await env.DB.prepare("SELECT username FROM users WHERE id = ?")
+        .bind(row.checked_by)
+        .first<{ username: string | null }>()
+    : null;
+  return {
+    status: v.status,
+    source: row.source,
+    verified: v.verified,
+    googleLinked: Boolean(v.google_place_id),
+    edited: parseEdited(row.edited_fields),
+    fsa:
+      row.fsa_id && row.fsa_name
+        ? {
+            name: row.fsa_name,
+            address: row.fsa_address,
+            town: row.fsa_town,
+            locality: row.fsa_locality,
+            postcode: row.fsa_postcode,
+          }
+        : null,
+    checkedAt: row.checked_at,
+    checkedBy: checker?.username ?? null,
+  };
+}
+
+/** POST /api/admin/venues/:slug/check { checked }: an admin has (or hasn't) gone through this venue. */
+export async function setVenueChecked(env: Env, adminId: number, slug: string, checked: unknown): Promise<void> {
+  const res = await env.DB.prepare("UPDATE venues SET checked_at = ?, checked_by = ? WHERE slug = ?")
+    .bind(checked ? new Date().toISOString() : null, checked ? adminId : null, slug)
+    .run();
+  if (!res.meta.changes) throw new HttpError(404, "We couldn't find that venue");
+}
+
 /** GET /api/operators: the list admins pick from. */
 export async function listOperators(env: Env): Promise<Operator[]> {
   const { results } = await env.DB.prepare(
@@ -922,7 +1059,9 @@ export async function listOperators(env: Env): Promise<Operator[]> {
 export async function getVenue(env: Env, slug: string, asAdmin = false): Promise<VenueDetails> {
   // Only listed venues are public; admins see everything (so they can check and approve it).
   const v = await env.DB.prepare(
-    `SELECT * FROM venues WHERE slug = COALESCE((SELECT slug FROM venue_slug_redirects WHERE old_slug = ?1), ?1)
+    `SELECT * FROM venues
+     WHERE slug = CASE WHEN EXISTS (SELECT 1 FROM venues WHERE slug = ?1) THEN ?1
+                       ELSE (SELECT slug FROM venue_slug_redirects WHERE old_slug = ?1) END
      ${asAdmin ? "" : `AND ${DRINKING}`}`,
   )
     .bind(slug)
@@ -965,5 +1104,6 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
     photos: await venuePhotos(env, v.id),
     ...(await venueExtras(env, v.id, (v as VenueRow & { operator_id?: number | null }).operator_id ?? null)),
     publicCrawls: crawls.map((c) => ({ slug: c.slug, name: c.name, author: c.username ?? "Pint Route user" })),
+    ...(asAdmin ? { admin: await adminInfo(env, v) } : {}),
   };
 }

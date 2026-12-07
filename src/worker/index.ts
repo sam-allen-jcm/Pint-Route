@@ -47,6 +47,7 @@ import {
   adminUser,
   adminUserAction,
   adminUsers,
+  adminTowns,
   adminVenues,
   audit,
   bulkVenues,
@@ -75,6 +76,7 @@ import {
   getVenue,
   listAuthorities,
   listOperators,
+  setVenueChecked,
   listRegions,
   listTowns,
   searchVenues,
@@ -323,6 +325,13 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json(await getVenue(env, slug, true));
   }
   // ---- Admin: Google decides what's a pub ----
+  if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})\/check$/)) && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    const checked = Boolean((await readJson(request)).checked);
+    await setVenueChecked(env, admin.id, m[1], checked);
+    await audit(env, admin, checked ? "venue.checked" : "venue.unchecked", "venue", m[1]);
+    return json({ ok: true });
+  }
   if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})\/photos$/)) && method === "POST") {
     const admin = await requireAdmin(request, env);
     const photos = await uploadPhoto(request, env, admin, m[1]);
@@ -619,6 +628,7 @@ async function adminRoute(
     return json(await overview(env), { headers: { "Cache-Control": "no-store" } });
   if (path === "/api/admin/audit" && method === "GET") return json(await listAudit(env, params));
   if (path === "/api/admin/pubs" && method === "GET") return json(await adminVenues(env, params));
+  if (path === "/api/admin/towns" && method === "GET") return json({ towns: await adminTowns(env) });
   if (path === "/api/admin/pubs" && method === "POST")
     return json(await adminAddVenue(env, admin, await readJson(request)), { status: 201 });
   if (path === "/api/admin/pubs/bulk" && method === "POST")

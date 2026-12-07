@@ -6,6 +6,7 @@ import { VENUE_REPORT_REASONS } from "../shared/types";
 import { getUser, rateLimit } from "./auth";
 import type { Env } from "./env";
 import { HttpError } from "./http";
+import { addEdited } from "./venueFields";
 import { refreshMatchedVenues } from "./venueMatch";
 import { forgetPlaceLists, importAuthority, metres, slugify } from "./venues";
 
@@ -184,7 +185,9 @@ export async function resolveMerge(
       `UPDATE venues SET slug = ?, name = ?, address = ?, town = ?, town_slug = ?, locality = ?, postcode = ?,
          outcode = ?, lat = ?, lng = ?, fsa_id = ?, fsa_authority_id = ?, hygiene_rating = ?,
          hygiene_rating_date = ?, google_place_id = COALESCE(google_place_id, ?), seen_at = ?,
-         status = 'active', admin_locked = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         status = 'active', admin_locked = 0, edited_fields = NULL,
+         fsa_name = ?, fsa_address = ?, fsa_town = ?, fsa_locality = ?, fsa_postcode = ?,
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE id = ?`,
     ).bind(
       slug,
@@ -203,6 +206,11 @@ export async function resolveMerge(
       n.hygiene_rating_date,
       n.google_place_id,
       n.seen_at,
+      n.name,
+      n.address,
+      n.town,
+      n.locality,
+      n.postcode,
       o.id,
     ),
     ...redirect(o.slug),
@@ -283,7 +291,8 @@ export async function resolveVenueReport(env: Env, admin: User, id: number, outc
   if (!r) throw new HttpError(404, "Report not found");
   if (outcome === "closed" && r.venue_id !== null) {
     await env.DB.prepare(
-      "UPDATE venues SET status = 'closed', admin_locked = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+      `UPDATE venues SET status = 'closed', admin_locked = 1, edited_fields = ${addEdited(["status"])},
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
     )
       .bind(r.venue_id)
       .run();

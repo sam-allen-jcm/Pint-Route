@@ -18,6 +18,7 @@ import { getUser, rateLimit } from "./auth";
 import type { Env } from "./env";
 import { HttpError } from "./http";
 import { createAdminVenue } from "./venueDiscovery";
+import { addEdited } from "./venueFields";
 import { forgetPlaceLists } from "./venues";
 
 const PAGE = 50;
@@ -223,6 +224,13 @@ export async function adminVenues(
   else if (status === "edited") where.push("admin_locked = 1");
   else if (status === "new") where.push("status = 'active' AND verified IS NULL");
   else if (status === "matched") where.push("source = 'fsa_match'");
+  else if (status === "unchecked") where.push("status != 'closed' AND checked_at IS NULL");
+  else if (status === "checked") where.push("checked_at IS NOT NULL");
+  const town = params.get("town");
+  if (town && /^[a-z0-9-]{1,60}$/.test(town)) {
+    where.push("town_slug = ? AND status != 'closed'");
+    binds.push(town);
+  }
   const kind = params.get("kind");
   if (kind && ["pub", "bar", "taproom", "nightclub", "club", "other"].includes(kind)) {
     where.push("kind = ?");
@@ -235,13 +243,15 @@ export async function adminVenues(
   }
   const sql = where.length ? `WHERE ${where.join(" AND ")}` : "";
   const p = page(params);
+  // A whole town at once, for going through it pub by pub.
+  const size = params.get("all") === "1" ? 1000 : PAGE;
   const [count, rows] = await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM venues ${sql}`).bind(...binds),
     env.DB.prepare(
       `SELECT slug, name, kind, extra_kinds, town, locality, postcode, local_authority, status, verified, admin_locked,
-              google_place_id, source
-       FROM venues ${sql} ORDER BY name LIMIT ? OFFSET ?`,
-    ).bind(...binds, PAGE + 1, p * PAGE),
+              google_place_id, source, checked_at
+       FROM venues ${sql} ORDER BY ltrim(replace(lower(name), 'the ', ''), ' ') LIMIT ? OFFSET ?`,
+    ).bind(...binds, size + 1, p * size),
   ]);
   const list = rows.results as {
     slug: string;
@@ -257,11 +267,12 @@ export async function adminVenues(
     admin_locked: number;
     google_place_id: string | null;
     source: string;
+    checked_at: string | null;
   }[];
   return {
     total: (count.results[0] as { n: number }).n,
-    nextPage: list.length > PAGE ? p + 1 : null,
-    venues: list.slice(0, PAGE).map((v) => ({
+    nextPage: list.length > size ? p + 1 : null,
+    venues: list.slice(0, size).map((v) => ({
       slug: v.slug,
       name: v.name,
       kind: v.kind,
@@ -276,8 +287,23 @@ export async function adminVenues(
       adminLocked: v.admin_locked === 1,
       googleLinked: Boolean(v.google_place_id),
       source: v.source,
+      checkedAt: v.checked_at,
     })),
   };
+}
+
+/** GET /api/admin/towns: every town with venues (listed or not), and how many have been checked. */
+export async function adminTowns(
+  env: Env,
+): Promise<{ name: string; slug: string; total: number; listed: number; checked: number }[]> {
+  const { results } = await env.DB.prepare(
+    `SELECT MIN(town) AS name, town_slug AS slug, COUNT(*) AS total,
+            SUM(CASE WHEN ${LISTED} THEN 1 ELSE 0 END) AS listed,
+            SUM(CASE WHEN checked_at IS NOT NULL THEN 1 ELSE 0 END) AS checked
+     FROM venues WHERE status != 'closed' AND town_slug IS NOT NULL AND town_slug != ''
+     GROUP BY town_slug ORDER BY total DESC, name`,
+  ).all<{ name: string; slug: string; total: number; listed: number; checked: number }>();
+  return results;
 }
 
 /** POST /api/admin/venues/bulk { slugs, action: approve | hide | show } */
@@ -301,7 +327,8 @@ export async function bulkVenues(
   for (let i = 0; i < slugs.length; i += 90) {
     const chunk = slugs.slice(i, i + 90);
     const res = await env.DB.prepare(
-      `UPDATE venues SET ${set}, admin_locked = 1, updated_at = ? WHERE slug IN (${chunk.map(() => "?").join(",")})`,
+      `UPDATE venues SET ${set}, admin_locked = 1, edited_fields = ${addEdited(body.action === "hide" ? ["status"] : ["status", "kind"])},
+         updated_at = ? WHERE slug IN (${chunk.map(() => "?").join(",")})`,
     )
       .bind(now(), ...chunk)
       .run();

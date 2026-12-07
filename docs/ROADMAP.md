@@ -933,6 +933,8 @@ store-specific terms (Apple's standard EULA, or our Terms adapted).
 - [x] **Community**: public crawls, usernames, 1–5 star ratings, copy a crawl (done)
 - [ ] **Public profile pages** (`/u/<username>` listing someone's public crawls)
 - [x] **Moderation tools**: reports, unpublish/delete, rename usernames (done: admin dashboard)
+- [x] **Simpler pub checking** (7 Dec): Admin → Pubs → town → one pub at a time, per-field sources
+      (FSA / Google / You), per-field edits, "Use FSA's", ✓ Checked → next
 - [x] **Previous names, owner/brewery and tidy addresses** on pub pages (7 Dec); owner shown as a
       tag on town pub lists
 - [x] **Google finds matched to other FSA categories** (7 Dec): pubs filed as restaurants/hotels are
