@@ -347,14 +347,14 @@ export async function importAuthority(
   for (let i = 0; i < statements.length; i += 50) await env.DB.batch(statements.slice(i, i + 50));
 
   // A field marked as edited that matches the FSA exactly isn't really an edit (e.g. pubs locked as a
-  // whole by older edits): unmark it, so it follows the FSA again.
+  // whole by older edits): unmark it, so it follows the FSA again. Except the name: a name an admin
+  // set always stays theirs, even if the FSA's agrees today (it might change to a company name later).
   const unmark = (field: EditableField, column: string) =>
     env.DB.prepare(
       `UPDATE venues SET edited_fields = replace(edited_fields, ',${field},', ',')
        WHERE fsa_authority_id = ? AND ${isEdited(field)} AND fsa_name IS NOT NULL AND ${column} IS fsa_${column}`,
     ).bind(authorityId);
   await env.DB.batch([
-    unmark("name", "name"),
     unmark("address", "address"),
     unmark("town", "town"),
     unmark("locality", "locality"),

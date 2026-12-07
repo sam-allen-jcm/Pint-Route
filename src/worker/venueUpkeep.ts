@@ -6,8 +6,8 @@ import { VENUE_REPORT_REASONS } from "../shared/types";
 import { getUser, rateLimit } from "./auth";
 import type { Env } from "./env";
 import { WALK_LEG_MAX_DAYS } from "./walking";
+import { addEdited, editedColumn, parseEdited, type EditableField } from "./venueFields";
 import { HttpError } from "./http";
-import { addEdited } from "./venueFields";
 import { refreshMatchedVenues } from "./venueMatch";
 import { forgetPlaceLists, importAuthority, metres, slugify } from "./venues";
 
@@ -147,8 +147,23 @@ export async function resolveMerge(
   const n = newRes.results[0] as VenueRow | undefined;
   if (!o || !n) throw new HttpError(404, "One of those venues no longer exists");
 
-  // Its address follows the new name; both old addresses redirect.
-  const wanted = slugify(`${n.name} ${n.town ?? ""}`) || o.slug;
+  // The new FSA record's details replace the old ones, except fields an admin edited on the old
+  // record (a name you fixed, e.g. instead of the company's "XYZ Leisure Ltd", stays yours).
+  const edits = new Set(parseEdited((o as VenueRow & { edited_fields?: string | null }).edited_fields ?? null));
+  const pick = <T>(field: EditableField, mine: T, theirs: T): T => (edits.has(field) ? mine : theirs);
+  const name = pick("name", o.name, n.name);
+  const address = pick("address", o.address, n.address);
+  const town = pick("town", o.town, n.town);
+  const townSlug = pick("town", o.town_slug, n.town_slug);
+  const locality = pick("locality", o.locality, n.locality);
+  const postcode = pick("postcode", o.postcode, n.postcode);
+  const outcode = pick("postcode", o.outcode, n.outcode);
+  const keptEdits = editedColumn(
+    (["name", "kind", "address", "town", "locality", "postcode"] as EditableField[]).filter((f) => edits.has(f)),
+  );
+
+  // Its address follows the (new) name; both old addresses redirect.
+  const wanted = slugify(`${name} ${town ?? ""}`) || o.slug;
   const taken =
     wanted !== o.slug && wanted !== n.slug
       ? await env.DB.prepare("SELECT 1 FROM venues WHERE slug = ?").bind(wanted).first()
@@ -179,29 +194,33 @@ export async function resolveMerge(
     env.DB.prepare(
       "INSERT OR IGNORE INTO venue_names (venue_id, name, source) SELECT ?, name, source FROM venue_names WHERE venue_id = ?",
     ).bind(o.id, n.id),
-    env.DB.prepare("INSERT OR IGNORE INTO venue_names (venue_id, name, source) VALUES (?, ?, 'merge')").bind(
-      o.id,
-      o.name,
-    ),
-    env.DB.prepare("DELETE FROM venue_names WHERE venue_id = ? AND name = ? COLLATE NOCASE").bind(o.id, n.name),
+    ...(name === o.name
+      ? []
+      : [
+          env.DB.prepare("INSERT OR IGNORE INTO venue_names (venue_id, name, source) VALUES (?, ?, 'merge')").bind(
+            o.id,
+            o.name,
+          ),
+        ]),
+    env.DB.prepare("DELETE FROM venue_names WHERE venue_id = ? AND name = ? COLLATE NOCASE").bind(o.id, name),
     env.DB.prepare("DELETE FROM venues WHERE id = ?").bind(n.id),
     env.DB.prepare(
       `UPDATE venues SET slug = ?, name = ?, address = ?, town = ?, town_slug = ?, locality = ?, postcode = ?,
          outcode = ?, lat = ?, lng = ?, fsa_id = ?, fsa_authority_id = ?, hygiene_rating = ?,
          hygiene_rating_date = ?, google_place_id = COALESCE(google_place_id, ?), seen_at = ?,
-         status = 'active', admin_locked = 0, edited_fields = NULL,
+         status = 'active', admin_locked = ?, edited_fields = ?,
          fsa_name = ?, fsa_address = ?, fsa_town = ?, fsa_locality = ?, fsa_postcode = ?,
          updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
        WHERE id = ?`,
     ).bind(
       slug,
-      n.name,
-      n.address,
-      n.town,
-      n.town_slug,
-      n.locality,
-      n.postcode,
-      n.outcode,
+      name,
+      address,
+      town,
+      townSlug,
+      locality,
+      postcode,
+      outcode,
       n.lat,
       n.lng,
       n.fsa_id,
@@ -210,6 +229,8 @@ export async function resolveMerge(
       n.hygiene_rating_date,
       n.google_place_id,
       n.seen_at,
+      keptEdits ? 1 : 0,
+      keptEdits,
       n.name,
       n.address,
       n.town,
@@ -221,7 +242,7 @@ export async function resolveMerge(
     ...redirect(n.slug),
   ]);
   await forgetPlaceLists(o.region);
-  await auditRow(env, admin, "venue.merge", "venue", slug, { closed: o.name, new: n.name });
+  await auditRow(env, admin, "venue.merge", "venue", slug, { closed: o.name, new: n.name, kept: keptEdits });
   return { slug };
 }
 
