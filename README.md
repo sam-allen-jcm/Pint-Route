@@ -371,6 +371,15 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   Google-checked again. Renames/takeovers (a venue closed + a new FSA record at the same postcode or
   within 40 m) are listed in Admin → Imports to **Merge** or dismiss. Pub pages have a
   **"Closed or changed? Tell us"** link; reports appear in Admin → Pubs (Fixed / Dismiss / Mark closed).
+- **Previous names** (`venue_names`): added automatically on a merge, when an admin renames with
+  "It changed its name" ticked, or typed in the editor. Shown as "Previously known as…" and matched
+  by search ("formerly …" on the result).
+- **Owner or brewery** (`operators`, `venues.operator_id`): pub company, brewery or independent,
+  picked in the editor (or added there). Shown on the pub page. Setting only the owner doesn't lock
+  the listing against FSA updates.
+- **Display address** (`src/shared/venueAddress.ts`): street lines, then village, town and postcode,
+  dropping repeats (council name, town twice, postcode in a line, the pub's own or old name at the
+  start of the first line). The stored `address` is unchanged.
 - **Renaming:** changing a venue's name or town gives it a new address (`/v/new-name-town`); the old
   one redirects (`venue_slug_redirects`), so shared links keep working.
 - **Admin edits:** admins see a panel on each pub page to edit its name, type, address, town,
@@ -457,6 +466,7 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 | `POST /api/me/delete` | session | `{ password }`, deletes the account and everything in it |
 | `GET /api/community?sort=top\|new&country=&q=&page=` | – | Public crawls |
 | `GET /api/venues?q=\|near=lat,lng&kind=&page=` | – | Search the pub directory (our data only) |
+| `GET /api/operators` | – | Pub companies, breweries and "Independent" (for the editor) |
 | `GET /api/venues/regions` | – | Regions with venue and town counts |
 | `GET /api/venues/towns?region=` | – | Towns (all, or in one region) with counts and council, for browsing |
 | `PATCH /api/admin/venues/:slug` | admin | `{ name?, kind?, address?, town?, locality?, postcode?, hidden? }` edit a venue (locks it against re-imports; showing it or giving it a drinking kind approves it) |

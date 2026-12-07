@@ -74,6 +74,7 @@ import {
   areaVenues,
   getVenue,
   listAuthorities,
+  listOperators,
   listRegions,
   listTowns,
   searchVenues,
@@ -279,6 +280,9 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   }
   if (path === "/api/venues/in" && method === "GET") {
     return json(await venuesInBounds(env, url.searchParams), { headers: { "Cache-Control": "no-store" } });
+  }
+  if (path === "/api/operators" && method === "GET") {
+    return json({ operators: await listOperators(env) }, { headers: { "Cache-Control": "public, max-age=60" } });
   }
   if (path === "/api/venues/regions" && method === "GET") {
     return json({ regions: await listRegions(env) }, { headers: { "Cache-Control": "public, max-age=60" } });

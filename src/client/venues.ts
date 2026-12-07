@@ -1,4 +1,4 @@
-import type { VenueKind } from "../shared/types";
+import type { Operator, VenueKind } from "../shared/types";
 
 export const KIND_LABELS: Record<VenueKind, string> = {
   pub: "Pub",
@@ -8,6 +8,18 @@ export const KIND_LABELS: Record<VenueKind, string> = {
   club: "Club",
   other: "Other licensed venue",
 };
+
+export const OPERATOR_KIND_LABELS: Record<Operator["kind"], string> = {
+  pub_company: "Pub company",
+  brewery: "Brewery",
+  independent: "Independent",
+};
+
+/** "Wetherspoon pub", "Shepherd Neame (brewery)", "Independent free house". */
+export function operatorLine(op: Operator): string {
+  if (op.kind === "independent") return "Independent free house";
+  return op.kind === "brewery" ? `Brewery: ${op.name}` : `Pub company: ${op.name}`;
+}
 
 const SHORT_LABELS: Record<VenueKind, string> = {
   pub: "Pub",

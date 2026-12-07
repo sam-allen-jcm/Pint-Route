@@ -23,6 +23,7 @@ import type {
   VenuePhoto,
   VenueReport,
   MergeCandidate,
+  Operator,
   CrawlSummary,
   CreatedCrawl,
   LatLng,
@@ -285,6 +286,9 @@ export const api = {
     return request<{ hours: Record<string, PlaceHours> }>(
       `/api/places/hours?ids=${ids.map(encodeURIComponent).join(",")}&for=${purpose}`,
     ).then((r) => r.hours);
+  },
+  operators() {
+    return request<{ operators: Operator[] }>("/api/operators").then((r) => r.operators);
   },
   getVenue(slug: string) {
     return request<VenueDetails>(`/api/venues/${slug}`);

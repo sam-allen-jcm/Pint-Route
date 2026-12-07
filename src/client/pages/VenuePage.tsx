@@ -10,7 +10,8 @@ import { VenueAdminPanel } from "../components/VenueAdminPanel";
 import { VenueMap } from "../components/VenueMap";
 import { VenueGallery } from "../components/VenueGallery";
 import { VenueReportButton } from "../components/ReportSheet";
-import { areaSlug, hygieneLabel, kindsLabel } from "../venues";
+import { areaSlug, hygieneLabel, kindsLabel, operatorLine } from "../venues";
+import { formatVenueAddress } from "../../shared/venueAddress";
 import { NotFound } from "./NotFound";
 
 function formatDate(iso: string): string {
@@ -122,7 +123,15 @@ export function VenuePage() {
         </p>
         <span className="badge">{kindsLabel(venue.kind, venue.extraKinds)}</span>
         <h1>{venue.name}</h1>
-        <p className="venue-address">{[venue.address, venue.postcode].filter(Boolean).join(", ")}</p>
+        {venue.previousNames.length > 0 && (
+          <p className="venue-formerly small muted">
+            Previously known as {venue.previousNames.slice(0, -1).join(", ")}
+            {venue.previousNames.length > 1 && " and "}
+            {venue.previousNames[venue.previousNames.length - 1]}
+          </p>
+        )}
+        <p className="venue-address">{formatVenueAddress(venue)}</p>
+        {venue.operator && <p className="venue-operator small">🏷️ {operatorLine(venue.operator)}</p>}
         {loaded && loaded.openNow !== null && (
           <p className={loaded.openNow ? "open-now" : "closed-now"}>
             {loaded.openNow ? "Open now" : "Closed now"}

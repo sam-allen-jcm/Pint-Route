@@ -2840,3 +2840,29 @@ a.admin-tile:hover {
   display: grid;
   gap: 2px;
 }
+.venue-formerly {
+  display: block;
+  margin: 0 0 4px;
+  font-style: italic;
+}
+.venue-operator {
+  margin: 4px 0 0;
+}
+.previous-names {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.previous-names li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 0.85rem;
+}

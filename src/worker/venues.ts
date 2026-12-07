@@ -11,6 +11,7 @@ import type {
   VenueDetails,
   VenueKind,
   VenueSearchResult,
+  Operator,
   RegionSummary,
   TownSummary,
   TownsResult,
@@ -490,7 +491,7 @@ export async function searchVenues(env: Env, params: URLSearchParams): Promise<V
     .map((w) => (w.length > 3 && w.endsWith("s") ? `("${w}"* OR "${w.slice(0, -1)}")` : `"${w}"*`))
     .join(" AND "); // FTS5 needs an explicit AND next to brackets
   const { results } = await env.DB.prepare(
-    `SELECT v.slug, v.name, v.kind, v.town, v.town_slug, v.locality, v.postcode, v.lat, v.lng
+    `SELECT v.slug, v.name, v.kind, v.extra_kinds, v.town, v.town_slug, v.locality, v.postcode, v.lat, v.lng
      FROM venues_fts f JOIN venues v ON v.id = f.rowid
      WHERE venues_fts MATCH ? AND v.status = 'active' AND ${kind.sql}
      ORDER BY bm25(venues_fts, 10.0, 3.0, 2.0, 1.0), v.name
@@ -498,8 +499,28 @@ export async function searchVenues(env: Env, params: URLSearchParams): Promise<V
   )
     .bind(match, ...kind.binds, PAGE_SIZE + 1, page * PAGE_SIZE)
     .all<VenueRow>();
+  // Old names too: "The Catherine Wheel" finds the pub under its new name.
+  const former =
+    page === 0 && q.length >= 3
+      ? (
+          await env.DB.prepare(
+            `SELECT ${LIST_COLS.split(", ")
+              .map((c) => `v.${c}`)
+              .join(", ")}, n.name AS former_name
+             FROM venue_names n JOIN venues v ON v.id = n.venue_id
+             WHERE n.name LIKE ? ESCAPE '\\' AND v.status = 'active' AND ${kind.sql.replace(/\b(kind|extra_kinds|verified)\b/g, "v.$1")}
+             LIMIT 10`,
+          )
+            .bind(`%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`, ...kind.binds)
+            .all<VenueRow & { former_name: string }>()
+        ).results
+      : [];
+  const found = new Set(results.map((r) => r.slug));
+  const extra = former
+    .filter((r) => !found.has(r.slug) && (found.add(r.slug), true))
+    .map((r) => ({ ...toSummary(r), formerName: r.former_name }));
   return {
-    venues: results.slice(0, PAGE_SIZE).map((r) => toSummary(r)),
+    venues: [...extra, ...results.slice(0, PAGE_SIZE).map((r) => toSummary(r))],
     nextPage: results.length > PAGE_SIZE ? page + 1 : null,
   };
 }
@@ -646,6 +667,10 @@ export async function adminUpdateVenue(
     locality?: unknown;
     postcode?: unknown;
     extraKinds?: unknown;
+    operatorId?: unknown;
+    newOperator?: unknown;
+    previousNames?: unknown;
+    keepOldName?: unknown;
   },
 ): Promise<string> {
   const current = await env.DB.prepare("SELECT id, slug, name, town FROM venues WHERE slug = ?")
@@ -697,6 +722,25 @@ export async function adminUpdateVenue(
     // Marking it as a pub, bar, taproom or nightclub approves it for the directory.
     if (["pub", "bar", "taproom", "nightclub"].includes(body.kind)) sets.push("verified = 1");
   }
+  if (body.newOperator !== undefined) {
+    // Typed in the editor: add it to the list (or reuse one with the same name) and use it.
+    const op = body.newOperator as { name?: unknown; kind?: unknown };
+    const name = typeof op?.name === "string" ? op.name.trim().replace(/\s+/g, " ") : "";
+    if (!name || name.length > 60) throw new HttpError(400, "Enter the pub company or brewery (up to 60 characters)");
+    const kind = op.kind === "brewery" || op.kind === "independent" ? op.kind : "pub_company";
+    const row = await env.DB.prepare(
+      `INSERT INTO operators (name, slug, kind) VALUES (?, ?, ?)
+       ON CONFLICT (name) DO UPDATE SET name = operators.name RETURNING id`,
+    )
+      .bind(name, slugify(name) || `operator-${Date.now()}`, kind)
+      .first<{ id: number }>();
+    sets.push("operator_id = ?");
+    values.push(row?.id ?? null);
+  } else if (body.operatorId !== undefined) {
+    if (body.operatorId !== null && !Number.isInteger(body.operatorId)) throw new HttpError(400, "Unknown owner");
+    sets.push("operator_id = ?");
+    values.push(body.operatorId);
+  }
   if (body.extraKinds !== undefined) {
     if (!Array.isArray(body.extraKinds) || !body.extraKinds.every((k) => DRINKING_KINDS.includes(k))) {
       throw new HttpError(400, "Unknown extra type");
@@ -715,7 +759,52 @@ export async function adminUpdateVenue(
         sets.push("kind = CASE WHEN kind IN ('club', 'other') THEN 'pub' ELSE kind END");
     }
   }
-  if (!sets.length) throw new HttpError(400, "Nothing to update");
+  // Previous names: a full replacement list from the editor, and/or the old name kept on a real rename.
+  const nameStatements: D1PreparedStatement[] = [];
+  if (body.previousNames !== undefined) {
+    if (!Array.isArray(body.previousNames) || body.previousNames.length > 20)
+      throw new HttpError(400, "Invalid previous names");
+    const names = [
+      ...new Set(
+        body.previousNames
+          .filter((n): n is string => typeof n === "string")
+          .map((n) => n.trim().replace(/\s+/g, " ").slice(0, 100))
+          .filter(Boolean),
+      ),
+    ];
+    nameStatements.push(env.DB.prepare("DELETE FROM venue_names WHERE venue_id = ?").bind(current.id));
+    // Oldest first, so the list reads newest first (ORDER BY id DESC).
+    for (const n of [...names].reverse()) {
+      nameStatements.push(
+        env.DB.prepare("INSERT OR IGNORE INTO venue_names (venue_id, name, source) VALUES (?, ?, 'admin')").bind(
+          current.id,
+          n,
+        ),
+      );
+    }
+  }
+  if (body.keepOldName === true && newName !== current.name) {
+    nameStatements.push(
+      env.DB.prepare("INSERT OR IGNORE INTO venue_names (venue_id, name, source) VALUES (?, ?, 'rename')").bind(
+        current.id,
+        current.name,
+      ),
+    );
+  }
+  // Its current name is never also a "previous" one (e.g. renamed back).
+  if (nameStatements.length || newName !== current.name) {
+    nameStatements.push(
+      env.DB.prepare("DELETE FROM venue_names WHERE venue_id = ? AND name = ? COLLATE NOCASE").bind(
+        current.id,
+        newName,
+      ),
+    );
+  }
+  if (!sets.length && !nameStatements.length) throw new HttpError(400, "Nothing to update");
+  if (!sets.length) {
+    await env.DB.batch(nameStatements);
+    return current.slug;
+  }
 
   // A new name or town gives it a new web address; the old one redirects.
   let newSlug = current.slug;
@@ -732,11 +821,15 @@ export async function adminUpdateVenue(
     sets.push("slug = ?");
     values.push(newSlug);
   }
+  // Edits to imported fields are locked so re-imports keep them; setting only the owner isn't.
+  const lock = sets.some((x) => !x.startsWith("operator_id") && !x.startsWith("slug"));
   await env.DB.batch([
     env.DB.prepare(
-      `UPDATE venues SET ${sets.join(", ")}, admin_locked = 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
+      `UPDATE venues SET ${sets.join(", ")}, admin_locked = ${lock ? 1 : "admin_locked"},
+         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`,
     ).bind(...values, current.id),
     ...redirectStatements(env, current.slug, newSlug),
+    ...nameStatements,
   ]);
   const v = await env.DB.prepare("SELECT region FROM venues WHERE id = ?")
     .bind(current.id)
@@ -792,6 +885,30 @@ async function linkToGoogle(env: Env, v: VenueRow): Promise<string | null> {
 }
 
 /** GET /api/venues/:slug */
+/** Previous names and operator for a venue page. */
+async function venueExtras(
+  env: Env,
+  venueId: number,
+  operatorId: number | null,
+): Promise<{ previousNames: string[]; operator: Operator | null }> {
+  const [names, op] = await env.DB.batch([
+    env.DB.prepare("SELECT name FROM venue_names WHERE venue_id = ? ORDER BY id DESC").bind(venueId),
+    env.DB.prepare("SELECT id, name, slug, kind FROM operators WHERE id = ?").bind(operatorId ?? 0),
+  ]);
+  return {
+    previousNames: (names.results as { name: string }[]).map((r) => r.name),
+    operator: (op.results[0] as Operator | undefined) ?? null,
+  };
+}
+
+/** GET /api/operators: the list admins pick from. */
+export async function listOperators(env: Env): Promise<Operator[]> {
+  const { results } = await env.DB.prepare(
+    "SELECT id, name, slug, kind FROM operators ORDER BY kind = 'independent' DESC, name",
+  ).all<Operator>();
+  return results;
+}
+
 export async function getVenue(env: Env, slug: string, asAdmin = false): Promise<VenueDetails> {
   // Only listed venues are public; admins see everything (so they can check and approve it).
   const v = await env.DB.prepare(
@@ -836,6 +953,7 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
         : null,
     placeId,
     photos: await venuePhotos(env, v.id),
+    ...(await venueExtras(env, v.id, (v as VenueRow & { operator_id?: number | null }).operator_id ?? null)),
     publicCrawls: crawls.map((c) => ({ slug: c.slug, name: c.name, author: c.username ?? "Pint Route user" })),
   };
 }

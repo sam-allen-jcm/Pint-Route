@@ -170,6 +170,15 @@ export async function resolveMerge(
     env.DB.prepare("UPDATE venue_merge_candidates SET status = 'dismissed' WHERE status = 'open' AND old_id = ?").bind(
       o.id,
     ),
+    // Name history: the closed venue's name (and anything the new record had) becomes a previous name.
+    env.DB.prepare(
+      "INSERT OR IGNORE INTO venue_names (venue_id, name, source) SELECT ?, name, source FROM venue_names WHERE venue_id = ?",
+    ).bind(o.id, n.id),
+    env.DB.prepare("INSERT OR IGNORE INTO venue_names (venue_id, name, source) VALUES (?, ?, 'merge')").bind(
+      o.id,
+      o.name,
+    ),
+    env.DB.prepare("DELETE FROM venue_names WHERE venue_id = ? AND name = ? COLLATE NOCASE").bind(o.id, n.name),
     env.DB.prepare("DELETE FROM venues WHERE id = ?").bind(n.id),
     env.DB.prepare(
       `UPDATE venues SET slug = ?, name = ?, address = ?, town = ?, town_slug = ?, locality = ?, postcode = ?,

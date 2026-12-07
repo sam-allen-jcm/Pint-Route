@@ -34,6 +34,7 @@ export function VenueCard({
       </span>
       <span className="crawl-link-text">
         <span className="crawl-link-name">{venue.name}</span>
+        {venue.formerName && <span className="venue-formerly small muted">formerly {venue.formerName}</span>}
         <span className="crawl-link-detail">
           {kindsLabel(venue.kind, venue.extraKinds)}
           {where && ` · ${where}`}

@@ -276,6 +276,16 @@ export interface VenueSummary {
   distanceMeters: number | null;
   /** Town lists only: how many crawls it's on (for "Most popular"). */
   crawlCount?: number;
+  /** Search results only: the old name that matched, e.g. "The Catherine Wheel". */
+  formerName?: string;
+}
+
+/** Who runs a venue. */
+export interface Operator {
+  id: number;
+  name: string;
+  slug: string;
+  kind: "pub_company" | "brewery" | "independent";
 }
 
 export interface VenueSearchResult {
@@ -306,6 +316,10 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   hygiene: { rating: string; date: string | null; url: string } | null;
   /** Our own photos, cover first. */
   photos: VenuePhoto[];
+  /** Names it has had before, newest first. */
+  previousNames: string[];
+  /** Pub company, brewery or independent, when known. */
+  operator: Operator | null;
   /** For the "More pubs in <town>" link. */
   townSlug: string | null;
   region: string | null;
