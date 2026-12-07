@@ -464,6 +464,14 @@ export interface AdminVenueRow {
   adminLocked: boolean;
   googleLinked: boolean;
   source: string;
+  publishedAt: string | null;
+  /** Tidied display address (street, village, town, postcode). */
+  address: string;
+  /** Pub company, brewery or independent. */
+  operator: string | null;
+  hygieneRating: string | null;
+  /** The FSA changed it after it was checked. */
+  changedSinceChecked: boolean;
 }
 
 export interface AdminUserRow {

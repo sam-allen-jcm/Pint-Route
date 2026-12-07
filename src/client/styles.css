@@ -3117,3 +3117,118 @@ a.admin-tile:hover {
 .chosen {
   margin: 0;
 }
+
+/* ---- Admin: full width, and the town's pubs as a table ---- */
+.page.stats.admin-page {
+  max-width: none;
+  padding-left: 24px;
+  padding-right: 24px;
+}
+@media (max-width: 600px) {
+  .page.stats.admin-page {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+.venue-table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 10px 0;
+}
+.venue-table-filter {
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+.venue-bulk {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+}
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.venue-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.venue-table th,
+.venue-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.venue-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  white-space: nowrap;
+  z-index: 1;
+}
+.venue-table tbody tr:hover {
+  background: var(--surface-2);
+}
+.venue-table tr.is-selected {
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+.venue-table .col-check {
+  width: 32px;
+}
+.venue-table td:nth-child(4) {
+  min-width: 220px;
+}
+.th-sort {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+.venue-table-name {
+  font-weight: 700;
+}
+.venue-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.venue-row-actions .btn {
+  white-space: nowrap;
+}
+.select-small {
+  padding: 4px 8px;
+  font-size: 0.85rem;
+}
+/* Full width suits tables; keep search boxes and drop-downs a sensible size. */
+.admin-page .admin-search {
+  max-width: 640px;
+}
+.admin-page .admin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.admin-page .admin-filters .sort-select {
+  flex: 0 1 auto;
+}
+.admin-page .admin-filters .select {
+  width: auto;
+  min-width: 220px;
+}
+.venue-table .badge {
+  white-space: nowrap;
+}

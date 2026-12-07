@@ -13,6 +13,7 @@ import type {
 } from "../shared/types";
 import { REPORT_REASONS } from "../shared/types";
 import { usernameProblem } from "../shared/username";
+import { formatVenueAddress } from "../shared/venueAddress";
 import { deleteUserData } from "./account";
 import { getUser, rateLimit } from "./auth";
 import type { Env } from "./env";
@@ -259,8 +260,9 @@ export async function adminVenues(
   const [count, rows] = await env.DB.batch([
     env.DB.prepare(`SELECT COUNT(*) AS n FROM venues ${sql}`).bind(...binds),
     env.DB.prepare(
-      `SELECT slug, name, kind, extra_kinds, town, locality, postcode, local_authority, status, verified, admin_locked,
-              google_place_id, source, checked_at, published_at
+      `SELECT slug, name, kind, extra_kinds, address, town, locality, postcode, local_authority, status, verified,
+              admin_locked, google_place_id, source, checked_at, published_at, fsa_changed_at, hygiene_rating,
+              (SELECT o.name FROM operators o WHERE o.id = venues.operator_id) AS operator_name
        FROM venues ${sql} ORDER BY ltrim(replace(lower(name), 'the ', ''), ' ') LIMIT ? OFFSET ?`,
     ).bind(...binds, size + 1, p * size),
   ]);
@@ -269,11 +271,15 @@ export async function adminVenues(
     name: string;
     kind: VenueKind;
     extra_kinds: string | null;
+    address: string;
     town: string | null;
     locality: string | null;
     postcode: string | null;
     local_authority: string | null;
     status: string;
+    fsa_changed_at: string | null;
+    hygiene_rating: string | null;
+    operator_name: string | null;
     verified: number | null;
     admin_locked: number;
     google_place_id: string | null;
@@ -300,6 +306,18 @@ export async function adminVenues(
       googleLinked: Boolean(v.google_place_id),
       source: v.source,
       checkedAt: v.checked_at,
+      publishedAt: v.published_at,
+      address: formatVenueAddress({
+        name: v.name,
+        address: v.address,
+        locality: v.locality,
+        town: v.town,
+        postcode: v.postcode,
+        localAuthority: v.local_authority,
+      }),
+      operator: v.operator_name,
+      hygieneRating: v.hygiene_rating,
+      changedSinceChecked: Boolean(v.checked_at && v.fsa_changed_at && v.fsa_changed_at > v.checked_at),
     })),
   };
 }
@@ -328,6 +346,31 @@ export async function bulkVenues(
     ? body.slugs.filter((s): s is string => typeof s === "string").slice(0, 200)
     : [];
   if (!slugs.length) throw new HttpError(400, "Choose some venues first");
+  // The same choices as checking one pub: publish, keep hidden (checked, not public), unpublish.
+  if (body.action === "publish" || body.action === "keep_hidden" || body.action === "unpublish") {
+    const at = now();
+    const set =
+      body.action === "publish"
+        ? "published_at = COALESCE(published_at, ?1), published_by = COALESCE(published_by, ?2), checked_at = ?1, checked_by = ?2"
+        : body.action === "keep_hidden"
+          ? "published_at = NULL, published_by = NULL, checked_at = ?1, checked_by = ?2"
+          : "published_at = NULL, published_by = NULL";
+    // Closed venues, and ones that aren't a pub/bar/taproom/nightclub, can't be published.
+    const only = body.action === "publish" ? "AND status != 'closed' AND kind NOT IN ('club', 'other')" : "";
+    let changed = 0;
+    for (let i = 0; i < slugs.length; i += 90) {
+      const chunk = slugs.slice(i, i + 90);
+      const res = await env.DB.prepare(
+        `UPDATE venues SET ${set}, updated_at = ?1 WHERE slug IN (${chunk.map((_, j) => `?${j + 3}`).join(",")}) ${only}`,
+      )
+        .bind(at, admin.id, ...chunk)
+        .run();
+      changed += res.meta.changes ?? 0;
+    }
+    await forgetPlaceLists(null);
+    await audit(env, admin, `venue.bulk_${body.action}`, "venue", null, { count: changed, slugs: slugs.slice(0, 20) });
+    return { changed };
+  }
   const set =
     body.action === "approve" || body.action === "show"
       ? "status = 'active', verified = 1, kind = CASE WHEN kind IN ('club', 'other') THEN 'pub' ELSE kind END"

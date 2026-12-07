@@ -4,7 +4,7 @@ import { VENUE_REPORT_REASONS, type AdminVenueRow, type VenueReport } from "../.
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { AdminLayout } from "../../components/AdminLayout";
-import { KIND_LABELS, kindsLabel } from "../../venues";
+import { KIND_LABELS } from "../../venues";
 
 type Town = { name: string; slug: string; total: number; listed: number; checked: number };
 
@@ -62,6 +62,15 @@ export function AdminPubsPage() {
       .then((r) => setRows(r.venues))
       .catch((err: Error) => setError(err.message));
   }, [isAdmin, listing, params]);
+
+  /** Fetches the list (and the towns' progress) again after a change, keeping the table on screen. */
+  async function reload() {
+    const p = new URLSearchParams(params);
+    p.set("all", "1");
+    const [list, t] = await Promise.all([api.adminPubs(p), api.adminTowns()]);
+    setRows(list.venues);
+    setTowns(t);
+  }
 
   const setParam = (key: string, value: string) => {
     const p = new URLSearchParams(params);
@@ -197,31 +206,7 @@ export function AdminPubsPage() {
           ) : !rows.length ? (
             <p className="muted small">Nothing here.</p>
           ) : (
-            <ul className="crawl-list venue-list">
-              {rows.map((v) => (
-                <li key={v.slug}>
-                  <Link to={`/admin/pubs/${v.slug}${context}`} className="crawl-link check-row">
-                    <span
-                      className={`check-mark ${v.checkedAt ? "done" : ""}`}
-                      aria-label={v.checkedAt ? "Checked" : "Not checked"}
-                    >
-                      {v.checkedAt ? "✓" : ""}
-                    </span>
-                    <span className="crawl-link-text">
-                      <span className="crawl-link-name">{v.name}</span>
-                      <span className="crawl-link-detail">
-                        {kindsLabel(v.kind, v.extraKinds)}
-                        {v.locality && ` · ${v.locality}`}
-                        {!town && v.town && ` · ${v.town}`} {statusBadge(v)}
-                      </span>
-                    </span>
-                    <span className="chev" aria-hidden>
-                      ›
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <VenueTable rows={rows} context={context} showTown={!town} onChanged={reload} />
           )}
         </>
       )}
@@ -407,5 +392,274 @@ function AddPubForm({ onAdded }: { onAdded: (slug: string) => void }) {
         {busy ? "Adding…" : "Add pub"}
       </button>
     </form>
+  );
+}
+
+type SortKey = "name" | "kind" | "postcode" | "google" | "status" | "checked";
+
+const statusRank = (v: AdminVenueRow) =>
+  v.status === "closed" ? 5 : v.status === "hidden" ? 4 : v.listed ? 1 : v.checkedAt ? 3 : 2;
+const googleLabel = (v: AdminVenueRow) =>
+  v.verified === 1 ? "✓ Drinking place" : v.verified === 0 ? "✗ Not a pub" : "Not checked";
+
+/**
+ * A town's venues as a table: filter, sort, tick several and act on them together, or act on
+ * one row (publish, keep hidden, unpublish, change its type, open the full editor).
+ */
+function VenueTable({
+  rows,
+  context,
+  showTown,
+  onChanged,
+}: {
+  rows: AdminVenueRow[];
+  context: string;
+  showTown: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const [filter, setFilter] = useState("");
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "name", dir: 1 });
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const f = filter.trim().toLowerCase();
+  const shown = rows
+    .filter((v) => !f || `${v.name} ${v.address} ${v.operator ?? ""}`.toLowerCase().includes(f))
+    .sort((a, b) => {
+      const val = (v: AdminVenueRow): string | number => {
+        switch (sort.key) {
+          case "kind":
+            return v.kind;
+          case "postcode":
+            return v.postcode ?? "";
+          case "google":
+            return v.verified ?? 0.5;
+          case "status":
+            return statusRank(v);
+          case "checked":
+            return v.checkedAt ?? "";
+          default:
+            return v.name.toLowerCase().replace(/^the /, "");
+        }
+      };
+      const x = val(a);
+      const y = val(b);
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+    });
+  const allShownSelected = shown.length > 0 && shown.every((v) => selected.has(v.slug));
+
+  function header(key: SortKey, label: string) {
+    const on = sort.key === key;
+    return (
+      <th aria-sort={on ? (sort.dir === 1 ? "ascending" : "descending") : undefined}>
+        <button
+          type="button"
+          className="th-sort"
+          onClick={() => setSort({ key, dir: on ? (sort.dir === 1 ? -1 : 1) : 1 })}
+        >
+          {label}
+          {on ? (sort.dir === 1 ? " ▲" : " ▼") : ""}
+        </button>
+      </th>
+    );
+  }
+
+  async function run(key: string, fn: () => Promise<unknown>) {
+    setBusy(key);
+    setError(null);
+    try {
+      await fn();
+      await onChanged();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const review = (v: AdminVenueRow, action: "publish" | "keep_hidden" | "unpublish") =>
+    run(`${v.slug}:${action}`, () => api.adminReviewVenue(v.slug, action));
+  const setKind = (v: AdminVenueRow, kind: string) =>
+    run(`${v.slug}:kind`, () => api.adminUpdateVenue(v.slug, { kind }));
+
+  async function bulk(action: "publish" | "keep_hidden" | "unpublish") {
+    const slugs = [...selected];
+    const words = { publish: "Publish", keep_hidden: "Keep hidden", unpublish: "Unpublish" }[action];
+    if (!confirm(`${words}: ${slugs.length} ${slugs.length === 1 ? "pub" : "pubs"}?`)) return;
+    await run(`bulk:${action}`, async () => {
+      const { changed } = await api.adminBulkPubs(slugs, action);
+      if (action === "publish" && changed < slugs.length) {
+        alert(
+          `${changed} published. ${slugs.length - changed} skipped: closed, or not a pub/bar/taproom/nightclub (change the type first).`,
+        );
+      }
+      setSelected(new Set());
+    });
+  }
+
+  const toggle = (slug: string) =>
+    setSelected((s) => {
+      const next = new Set(s);
+      if (next.has(slug)) next.delete(slug);
+      else next.add(slug);
+      return next;
+    });
+
+  return (
+    <section className="venue-table-wrap">
+      <div className="venue-table-tools">
+        <input
+          type="search"
+          className="venue-table-filter"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+          placeholder="Filter by name, address or owner"
+          aria-label="Filter the table"
+        />
+        <span className="small muted">
+          {shown.length} of {rows.length}
+        </span>
+        {selected.size > 0 && (
+          <div className="venue-bulk" role="group" aria-label="Selected pubs">
+            <strong className="small">{selected.size} selected</strong>
+            <button className="btn btn-small btn-primary" disabled={busy !== null} onClick={() => bulk("publish")}>
+              ✓ Publish
+            </button>
+            <button className="btn btn-small btn-ghost" disabled={busy !== null} onClick={() => bulk("keep_hidden")}>
+              Keep hidden
+            </button>
+            <button className="btn btn-small btn-ghost" disabled={busy !== null} onClick={() => bulk("unpublish")}>
+              Unpublish
+            </button>
+            <button className="text-btn small" onClick={() => setSelected(new Set())}>
+              Clear
+            </button>
+          </div>
+        )}
+      </div>
+      {error && <p className="error small">{error}</p>}
+      <div className="table-scroll">
+        <table className="venue-table">
+          <thead>
+            <tr>
+              <th className="col-check">
+                <input
+                  type="checkbox"
+                  aria-label="Select all shown"
+                  checked={allShownSelected}
+                  onChange={() =>
+                    setSelected((s) => {
+                      const next = new Set(s);
+                      shown.forEach((v) => (allShownSelected ? next.delete(v.slug) : next.add(v.slug)));
+                      return next;
+                    })
+                  }
+                />
+              </th>
+              {header("name", "Name")}
+              {header("kind", "Type")}
+              {header("postcode", "Address")}
+              {header("google", "Google says")}
+              {header("status", "Status")}
+              {header("checked", "Checked")}
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((v) => {
+              const working = busy?.startsWith(`${v.slug}:`) ?? false;
+              const publishable = v.status !== "closed" && !["club", "other"].includes(v.kind);
+              return (
+                <tr key={v.slug} className={selected.has(v.slug) ? "is-selected" : ""}>
+                  <td className="col-check">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${v.name}`}
+                      checked={selected.has(v.slug)}
+                      onChange={() => toggle(v.slug)}
+                    />
+                  </td>
+                  <td>
+                    <Link to={`/admin/pubs/${v.slug}${context}`} className="venue-table-name">
+                      {v.name}
+                    </Link>
+                    <div className="small muted">
+                      {[v.operator, showTown ? v.town : null, v.hygieneRating && `Hygiene ${v.hygieneRating}`]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  </td>
+                  <td>
+                    <select
+                      className="select select-small"
+                      value={v.kind}
+                      disabled={working}
+                      aria-label={`Type of ${v.name}`}
+                      onChange={(e) => setKind(v, e.target.value)}
+                    >
+                      {Object.entries(KIND_LABELS).map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                    {v.extraKinds.length > 0 && (
+                      <div className="small muted">+ {v.extraKinds.map((k) => KIND_LABELS[k]).join(", ")}</div>
+                    )}
+                  </td>
+                  <td className="small">{v.address}</td>
+                  <td className="small">
+                    {googleLabel(v)}
+                    {!v.googleLinked && <div className="muted">No Google link</div>}
+                  </td>
+                  <td>
+                    {statusBadge(v)}
+                    {v.changedSinceChecked && <div className="small warn-text">Changed since checked</div>}
+                  </td>
+                  <td className="small">
+                    {v.checkedAt ? new Date(v.checkedAt).toLocaleDateString("en-GB") : <span className="muted">–</span>}
+                  </td>
+                  <td>
+                    <div className="venue-row-actions">
+                      {v.listed ? (
+                        <button
+                          className="btn btn-small btn-ghost"
+                          disabled={working}
+                          onClick={() => review(v, "unpublish")}
+                        >
+                          Unpublish
+                        </button>
+                      ) : (
+                        <button
+                          className="btn btn-small btn-primary"
+                          disabled={working || !publishable}
+                          title={publishable ? undefined : "Closed, or not a pub/bar/taproom/nightclub"}
+                          onClick={() => review(v, "publish")}
+                        >
+                          Publish
+                        </button>
+                      )}
+                      {!(v.checkedAt && !v.listed) && (
+                        <button
+                          className="btn btn-small btn-ghost"
+                          disabled={working}
+                          onClick={() => review(v, "keep_hidden")}
+                        >
+                          Keep hidden
+                        </button>
+                      )}
+                      <Link className="btn btn-small btn-plain" to={`/admin/pubs/${v.slug}${context}`}>
+                        Edit
+                      </Link>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
   );
 }
