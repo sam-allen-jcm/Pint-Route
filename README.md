@@ -150,8 +150,8 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
   in Admin → Stats → "Google calls by type".
   Routes asks only for leg distance, duration and polyline.
 - **Maps:** pub pages and the pub map (`/pubs/map`) use **MapLibre** (`maplibre-gl`, bundled, loaded
-  only on those pages) with OpenStreetMap images from **OpenFreeMap** (free, no key): `MAP_STYLE` in
-  `src/client/components/LibreMap.tsx`. To self-host later (a Protomaps UK file on R2), only that URL
+  only on those pages) with OpenStreetMap images from **OpenFreeMap** (free, no key), recoloured to the Pint Route look (no 3D buildings or business icons): `BASE_STYLE` in
+  `src/client/mapStyle.ts`. To self-host later (a Protomaps UK file on R2), only that URL
   changes. Crawl maps still use Google Maps, because they show Google places (Google's terms only allow
   those on Google maps); they can switch once crawls use our own venues.
 - **Venue photos are our own**, not Google's: admins upload them in the pub editor. The browser

@@ -91,7 +91,7 @@ processor and legal updates.
 **Processors:** Cloudflare (hosting, D1, logs, cookieless Web Analytics), Google Maps Platform (Places, Routes, Maps JS
 on crawl maps; the browser loads Maps directly; we don't use Google photos any more, venue photos are our own in R2),
 OpenFreeMap (OpenStreetMap map images for the MapLibre maps on pub pages and `/pubs/map`, loaded by the browser; no cookies;
-`MAP_STYLE` in `src/client/components/LibreMap.tsx`, the one line to change to self-host on R2), Resend (transactional email), CookieYes (consent).
+`BASE_STYLE` in `src/client/mapStyle.ts`, the one line to change to self-host on R2; recoloured there to the Pint Route look), Resend (transactional email), CookieYes (consent).
 The optional `GOOGLE_CLOUD_SA_KEY` (Monitoring Viewer only) lets `/stats` read aggregate Google
 API usage and quotas from Cloud Monitoring (`src/worker/googleCloud.ts`); no user data goes to Google there.
 Google Maps terms require us to bind users to the Google Maps/Google Earth Additional Terms and

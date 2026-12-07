@@ -3,46 +3,65 @@
 // use Google Maps, because they show Google places, which Google's terms only allow on its maps.
 
 import { useEffect, useRef, useState } from "react";
-import { GeoJSONSource, Map as MapLibreMap, Marker, NavigationControl, setWorkerUrl } from "maplibre-gl";
+import {
+  GeoJSONSource,
+  Map as MapLibreMap,
+  Marker,
+  NavigationControl,
+  setWorkerUrl,
+  type StyleSpecification,
+} from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 // MapLibre draws map images in a background worker. Ship its (self-contained) file with the site
 // and tell MapLibre where it is; otherwise bundling breaks the path it works out by itself.
 import mapWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 
-setWorkerUrl(mapWorkerUrl);
 import type { LatLng } from "../../shared/types";
 import { api } from "../api";
+import { BASE_STYLE, loadPintRouteStyle } from "../mapStyle";
+
+setWorkerUrl(mapWorkerUrl);
 
 /**
- * The map's look and where its images come from. OpenFreeMap: free, no key. To self-host later
- * (Protomaps on R2), only this changes.
+ * Creates a MapLibre map in `container` once (after its Pint Route style has loaded), and removes
+ * it when the component goes away. The look lives in ../mapStyle.ts.
  */
-export const MAP_STYLE = "https://tiles.openfreemap.org/styles/liberty";
-
-/** Creates a MapLibre map in `container` once, and removes it when the component goes away. */
 export function useLibreMap(
   container: React.RefObject<HTMLDivElement | null>,
   options: { center: LatLng; zoom: number; cooperative?: boolean },
 ): MapLibreMap | null {
   const [map, setMap] = useState<MapLibreMap | null>(null);
   useEffect(() => {
-    if (!container.current) return;
-    const m = new MapLibreMap({
-      container: container.current,
-      style: MAP_STYLE,
-      center: [options.center.lng, options.center.lat],
-      zoom: options.zoom,
-      // On phones, one finger scrolls the page and two move the map (for small maps inside a page).
-      cooperativeGestures: options.cooperative ?? false,
-      attributionControl: { compact: true },
-      dragRotate: false,
-      pitchWithRotate: false,
-    });
-    m.addControl(new NavigationControl({ showCompass: false }), "top-right");
-    m.touchZoomRotate.disableRotation();
-    setMap(m);
+    let cancelled = false;
+    let m: MapLibreMap | null = null;
+    const dark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? false;
+    loadPintRouteStyle(dark)
+      // If the recolouring fails, the plain base style still works.
+      .catch(() => BASE_STYLE)
+      .then((style) => {
+        if (cancelled || !container.current) return;
+        m = new MapLibreMap({
+          container: container.current,
+          style: style as unknown as StyleSpecification | string,
+          center: [options.center.lng, options.center.lat],
+          zoom: options.zoom,
+          // On phones, one finger scrolls the page and two move the map (for small maps inside a page).
+          cooperativeGestures: options.cooperative ?? false,
+          attributionControl: { compact: true },
+          dragRotate: false,
+          pitchWithRotate: false,
+        });
+        m.addControl(new NavigationControl({ showCompass: false }), "top-right");
+        m.touchZoomRotate.disableRotation();
+        // Start with the credits folded into the ⓘ button (they're also written under each map).
+        m.once("load", () => {
+          container.current?.querySelector(".maplibregl-ctrl-attrib")?.classList.remove("maplibregl-compact-show");
+        });
+        setMap(m);
+      });
     return () => {
-      m.remove();
+      cancelled = true;
+      m?.remove();
       setMap(null);
     };
     // Created once per mount.

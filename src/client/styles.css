@@ -2188,11 +2188,27 @@ input[type="time"]::-webkit-date-and-time-value {
   line-height: 1.7;
 }
 .venue-map {
-  height: 220px;
+  height: 240px;
   border-radius: var(--radius);
   overflow: hidden;
   border: 1px solid var(--line);
   margin: 14px 0;
+}
+.venue-map-figure {
+  margin: 14px 0;
+}
+.venue-map-figure .venue-map {
+  margin: 0;
+}
+.map-credit {
+  font-size: 0.7rem;
+  color: var(--muted);
+  text-align: right;
+  margin-top: 4px;
+}
+/* MapLibre's ⓘ credits button: blend in with the site. */
+.maplibregl-ctrl-attrib.maplibregl-compact {
+  background: rgb(255 250 240 / 0.85);
 }
 .venue-crawls {
   margin: 18px 0;
