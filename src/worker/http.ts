@@ -23,6 +23,7 @@ export async function readJson<T = Record<string, unknown>>(request: Request): P
   } catch {
     throw new HttpError(400, "Request body must be JSON");
   }
-  if (!body || typeof body !== "object" || Array.isArray(body)) throw new HttpError(400, "Request body must be a JSON object");
+  if (!body || typeof body !== "object" || Array.isArray(body))
+    throw new HttpError(400, "Request body must be a JSON object");
   return body as T;
 }

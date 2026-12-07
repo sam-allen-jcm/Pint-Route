@@ -39,9 +39,10 @@ export function TermsPage() {
         >
           Open Government Licence v3.0
         </a>
-        , including each venue's food hygiene rating. How we describe a venue (for example "pub", "bar" or "club") is
-        our best guess and may be wrong. A listing doesn't mean the venue endorses {service}, or that we endorse it. If
-        a listing is wrong, tell us at <LegalEmail email={email} />.
+        , including each venue's food hygiene rating. We use Google Maps to check which venues are pubs, bars, taprooms
+        or nightclubs, and our team may correct listings by hand. How we describe a venue is our best judgement and may
+        be wrong. A listing doesn't mean the venue endorses {service}, or that we endorse it. If a listing is wrong,
+        tell us at <LegalEmail email={email} />.
       </p>
 
       <h2>3. Drink responsibly and stay safe</h2>

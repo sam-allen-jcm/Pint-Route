@@ -351,3 +351,51 @@ export function parseVenue(input: {
   const kind = company ? "other" : insideHall && guessed === "pub" ? "other" : guessed;
   return { name, kind, town, locality, address };
 }
+
+// ---------- Google: is this place a pub? ----------
+
+/** Google types that make somewhere a drinking place, by how we list it. */
+const PUB_TYPES = ["pub", "irish_pub", "gastropub", "beer_garden"];
+const TAPROOM_TYPES = ["brewery", "brewpub"];
+const BAR_TYPES = ["bar", "wine_bar", "cocktail_bar", "sports_bar", "lounge_bar", "bar_and_grill"];
+const NIGHTCLUB_TYPES = ["night_club"];
+/** What we ask Google for (all valid "Table A" place types). */
+export const SEARCH_TYPES = ["pub", "bar", "brewery", "brewpub", "beer_garden", "gastropub", "irish_pub", "night_club"];
+/** A hotel or golf club with a bar isn't a pub. */
+const NOT_PUBS = new Set([
+  "lodging",
+  "hotel",
+  "motel",
+  "bed_and_breakfast",
+  "golf_course",
+  "gym",
+  "fitness_center",
+  "sports_club",
+  "sports_complex",
+  "stadium",
+  "casino",
+  "movie_theater",
+  "bowling_alley",
+  "community_center",
+  "church",
+  "school",
+  "university",
+  "event_venue",
+  "wedding_venue",
+  "banquet_hall",
+]);
+
+/** How we list a Google place, or null if it isn't a drinking place. */
+export function googleKind(primaryType: string | undefined, types: string[] = []): ParsedKind | null {
+  if (primaryType && NOT_PUBS.has(primaryType)) return null;
+  const has = (list: string[]) => (primaryType && list.includes(primaryType)) || types.some((t) => list.includes(t));
+  if (primaryType && PUB_TYPES.includes(primaryType)) return "pub";
+  if (primaryType && TAPROOM_TYPES.includes(primaryType)) return "taproom";
+  if (primaryType && BAR_TYPES.includes(primaryType)) return "bar";
+  if (primaryType && NIGHTCLUB_TYPES.includes(primaryType)) return "nightclub";
+  if (has(PUB_TYPES)) return "pub";
+  if (has(TAPROOM_TYPES)) return "taproom";
+  if (has(BAR_TYPES)) return "bar";
+  if (has(NIGHTCLUB_TYPES)) return "nightclub";
+  return null;
+}

@@ -43,9 +43,9 @@ export async function getStats(env: Env, days: number): Promise<StatsResponse> {
     env.DB.prepare("SELECT day, event, SUM(count) AS count FROM usage_daily WHERE day >= ? GROUP BY day, event").bind(
       from,
     ),
-    env.DB.prepare("SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count FROM users WHERE created_at >= ? GROUP BY day").bind(
-      fromTs,
-    ),
+    env.DB.prepare(
+      "SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS count FROM users WHERE created_at >= ? GROUP BY day",
+    ).bind(fromTs),
     // What happened to crawls created in the period.
     env.DB.prepare(
       `SELECT
@@ -110,7 +110,10 @@ export async function getStats(env: Env, days: number): Promise<StatsResponse> {
       shared: n(f.shared),
       visited: n(f.visited),
     },
-    countries: (countries.results as { code: string; count: number }[]).map((r) => ({ code: r.code, count: n(r.count) })),
+    countries: (countries.results as { code: string; count: number }[]).map((r) => ({
+      code: r.code,
+      count: n(r.count),
+    })),
     // Towns only: crawls with just a country are covered by `countries`.
     areas: areaRows
       .map((r, i) => ({ ...areaInfo[i], count: n(r.count) }))

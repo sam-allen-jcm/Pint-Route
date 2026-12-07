@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth";
 import { AuthPage } from "./pages/AuthPage";
+import { CrawlCreatePage } from "./pages/CrawlCreatePage";
 import { HomePage } from "./pages/HomePage";
 import { CookiesPage } from "./pages/legal/CookiesPage";
 import { PrivacyPage } from "./pages/legal/PrivacyPage";
@@ -27,6 +28,7 @@ createRoot(document.getElementById("root")!).render(
       <AuthProvider>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/crawls/new" element={<CrawlCreatePage />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />

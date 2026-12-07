@@ -109,7 +109,7 @@ function MyCrawls() {
         <h2 id="my-crawls" className="section-title">
           My crawls
         </h2>
-        <Link to="/" className="text-btn">
+        <Link to="/crawls/new" className="text-btn">
           + New crawl
         </Link>
       </div>
@@ -122,7 +122,7 @@ function MyCrawls() {
         !error && <p className="muted">Loading your crawls…</p>
       ) : crawls.length === 0 ? (
         <p className="muted">
-          No crawls yet. <Link to="/">Start one</Link>.
+          No crawls yet. <Link to="/crawls/new">Start one</Link>.
         </p>
       ) : (
         <ul className="crawl-list">

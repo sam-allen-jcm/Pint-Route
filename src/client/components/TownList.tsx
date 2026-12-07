@@ -42,14 +42,14 @@ export function BrowsePlaces() {
   return (
     <section className="stack town-section" aria-labelledby="browse-title">
       <h2 id="browse-title" className="section-title">
-        Browse by place
+        Choose your town
       </h2>
       <input
         type="search"
         className="town-filter"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
-        placeholder="Find a town or city, e.g. Newbury"
+        placeholder="Type your town or city, e.g. Newbury"
         aria-label="Find a town or city"
       />
       {filter.trim() ? (
@@ -61,24 +61,27 @@ export function BrowsePlaces() {
           <p className="muted small">No towns match "{filter}" yet.</p>
         )
       ) : (
-        <ul className="region-list">
-          {regions.map((r) => (
-            <li key={r.slug}>
-              <Link to={`/pubs/region/${r.slug}`} className="crawl-link">
-                <span className="crawl-link-text">
-                  <span className="crawl-link-name">{r.name}</span>
-                  <span className="crawl-link-detail">
-                    {r.towns} {r.towns === 1 ? "town" : "towns"} · {r.count.toLocaleString()}{" "}
-                    {r.count === 1 ? "venue" : "venues"}
+        <>
+          <p className="muted small">Or pick a region:</p>
+          <ul className="region-list">
+            {regions.map((r) => (
+              <li key={r.slug}>
+                <Link to={`/pubs/region/${r.slug}`} className="crawl-link">
+                  <span className="crawl-link-text">
+                    <span className="crawl-link-name">{r.name}</span>
+                    <span className="crawl-link-detail">
+                      {r.towns} {r.towns === 1 ? "town" : "towns"} · {r.count.toLocaleString()}{" "}
+                      {r.count === 1 ? "venue" : "venues"}
+                    </span>
                   </span>
-                </span>
-                <span className="chev" aria-hidden>
-                  ›
-                </span>
-              </Link>
-            </li>
-          ))}
-        </ul>
+                  <span className="chev" aria-hidden>
+                    ›
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

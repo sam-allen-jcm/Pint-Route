@@ -106,12 +106,15 @@ export function PrivacyPage() {
             <td>
               <strong>"Near me"</strong>: to find pubs near you. When adding pubs to a crawl, it's sent to our server
               and Google to run that search and isn't stored against you (a rounded version may be cached for up to 5
-              minutes to speed up repeat searches). In the pub directory ("Pubs near me"), a rounded version is sent
-              only to our server, to search our own list of venues, and isn't stored.
+              minutes to speed up repeat searches). In the pub directory ("Use my location"), a rounded version is sent
+              only to our server, to find the nearest town in our own list of venues, and isn't stored.
+              <br />
+              <strong>"Show distances"</strong>: on a town's list of pubs, how far away each one is gets worked out on
+              your device. Your location isn't sent to us.
               <br />
               <strong>"Show my location"</strong>: to show you as a dot on the map, updating as you walk while the page
-              is open. Your exact location stays on your device and is never sent to us. When the map follows you, Google
-              loads map images for the area around you, as it does for any part of the map you view. On the{" "}
+              is open. Your exact location stays on your device and is never sent to us. When the map follows you,
+              Google loads map images for the area around you, as it does for any part of the map you view. On the{" "}
               <strong>pub map</strong>, the edges of the area on screen are sent to our server to load the pubs in it,
               so when the map is centred on you, that area is roughly where you are. It's used only to answer that
               request and isn't stored. Tap the button again to stop.
@@ -206,9 +209,10 @@ export function PrivacyPage() {
       <h3>Pub listings</h3>
       <p>
         Our pub directory is made from the Food Standards Agency's public food hygiene rating data (business name,
-        address, location and hygiene rating), which is published under the Open Government Licence. These are business
-        listings, not data about our users. If you run a venue and its listing includes your own personal details (for
-        example, if your business is listed under your name), you can ask us to correct or remove them at{" "}
+        address, location and hygiene rating), which is published under the Open Government Licence, checked against
+        Google Maps to confirm which venues are pubs, bars, taprooms or nightclubs. These are business listings, not
+        data about our users. If you run a venue and its listing includes your own personal details (for example, if
+        your business is listed under your name), you can ask us to correct or remove them at{" "}
         <LegalEmail email={email} />.
       </p>
 

@@ -9,8 +9,8 @@ export function CookiesPage() {
     <LegalLayout title="Cookie Policy">
       <p>
         Cookies are small files a website stores on your device. Browser storage ("local storage") works in a similar
-        way. This page lists what {service} stores on your device and why. More about how we use personal data is in
-        our <Link to="/privacy">Privacy Policy</Link>.
+        way. This page lists what {service} stores on your device and why. More about how we use personal data is in our{" "}
+        <Link to="/privacy">Privacy Policy</Link>.
       </p>
 
       <h2>Our approach</h2>
@@ -92,9 +92,13 @@ export function CookiesPage() {
         </li>
         <li>
           <strong>Cloudflare</strong>: hosts the site and may set cookies needed for security, such as protecting
-          against bots. Its Web Analytics script (from <code>static.cloudflareinsights.com</code>) doesn't set
-          cookies. See{" "}
-          <a href="https://developers.cloudflare.com/fundamentals/reference/policies-compliances/cloudflare-cookies/" target="_blank" rel="noreferrer">
+          against bots. Its Web Analytics script (from <code>static.cloudflareinsights.com</code>) doesn't set cookies.
+          See{" "}
+          <a
+            href="https://developers.cloudflare.com/fundamentals/reference/policies-compliances/cloudflare-cookies/"
+            target="_blank"
+            rel="noreferrer"
+          >
             Cloudflare's cookies
           </a>
           .

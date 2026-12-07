@@ -1,7 +1,7 @@
 // Run with: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { guessKind, parseVenue, tidyName } from "../src/worker/venueParse.ts";
+import { googleKind, guessKind, parseVenue, tidyName } from "../src/worker/venueParse.ts";
 
 const councils = new Set(["west berkshire", "reading", "wokingham", "basingstoke and deane", "vale of white horse"]);
 const parse = (businessName: string, lines: string[], authority = "West Berkshire") =>
@@ -126,4 +126,15 @@ test("real pubs stay pubs", () => {
 test("tidy names", () => {
   assert.equal(tidyName("THE KING'S ARMS"), "The King's Arms");
   assert.equal(tidyName("Crown (The)"), "The Crown");
+});
+
+test("Google types decide what's a pub", () => {
+  assert.equal(googleKind("pub", ["pub", "bar", "restaurant"]), "pub");
+  assert.equal(googleKind("restaurant", ["restaurant", "gastropub"]), "pub");
+  assert.equal(googleKind("brewery", ["brewery"]), "taproom");
+  assert.equal(googleKind("cocktail_bar", ["cocktail_bar", "bar"]), "bar");
+  assert.equal(googleKind("night_club", ["night_club"]), "nightclub");
+  assert.equal(googleKind("golf_course", ["golf_course", "bar"]), null);
+  assert.equal(googleKind("hotel", ["hotel", "lodging", "bar"]), null);
+  assert.equal(googleKind("restaurant", ["restaurant"]), null);
 });

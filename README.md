@@ -302,10 +302,21 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 
 ### Pub directory (UK)
 
-- **Data:** our own `venues` table, imported from the **Food Standards Agency** food hygiene
-  rating API (business type "Pub/bar/nightclub", Open Government Licence v3.0) one council area
-  at a time from the admin page **`/admin/venues`** (link on `/stats`). Re-importing refreshes an
-  area and marks venues that have left the register as closed.
+- **How it's built** (per council area, from the admin page **`/admin/venues`**):
+  1. **Import** loads the area's licensed premises from the **Food Standards Agency** food hygiene
+     rating API (business type "Pub/bar/nightclub", Open Government Licence v3.0). Re-importing
+     refreshes it; FSA records that have left the register are marked closed.
+  2. **Google check** (`src/worker/venueDiscovery.ts`): the admin page searches Google Places
+     ("nearby", types pub/bar/brewery/brewpub/beer_garden/gastropub/irish_pub/night_club) over
+     ~2 km cells, splitting any cell that hits Google's 20-result cap. Each drinking place Google
+     returns (hotels, gyms, golf clubs etc. excluded by Google's primary type) is matched to its
+     FSA record by name, distance and postcode, which becomes `verified = 1` with Google's
+     category as its kind. FSA records Google didn't find become `verified = 0`. Google finds with
+     no FSA record go to `google_candidates` for an admin to add (typing the name and postcode;
+     its map position comes from our other venues at that postcode). Only Place IDs are kept
+     from Google, plus candidate coordinates for under 30 days.
+  - **Only `verified = 1` venues are public**, so a town appears once its area is imported and
+    checked. Admins can approve or hide any venue and edit its details.
 - **Parsing** (`src/worker/venueParse.ts`, tested by `npm test`): names are tidied ("THE KINGS
   ARMS" → "The Kings Arms") and company names swapped for the venue's ("Newbury Catering Ltd at
   The Newbury" → "The Newbury"). The **postal town** is read from the address, dropping counties
@@ -315,8 +326,12 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
   **region** comes from the FSA's council list. The **kind** (pub, bar, taproom, nightclub,
   members'/sports club, or "other" for gyms, halls, caterers…) is guessed from the name and
   address. Clubs and "other" are left out of lists, search and the map unless filtered for.
-- **Admin corrections:** admins see a panel on each pub page to rename it, change its type or hide
-  it. Corrections set `admin_locked`, so re-imports keep them. Admins also get an "Other" filter.
+- **Admin edits:** admins see a panel on each pub page to edit its name, type, address, town,
+  village and postcode, approve it or hide it. Edits set `admin_locked`, so re-imports keep them.
+  Admins also get a "Not listed" filter.
+- **Public pages:** the home page offers Find a pub, Plan a crawl (`/crawls/new`) and Community.
+  `/pubs` asks for your town ("Use my location", type a town, or pick a region); a town's list
+  (`/pubs/<town>`) shows type, village, distance (worked out on the phone) and a rating slot.
 - **Browse:** `/pubs` lists **regions** (with a box to jump to any town), `/pubs/region/<region>`
   lists its towns grouped by council, and `/pubs/<town>` lists the town's venues (with villages).
 - **Search** (`/pubs`): name/town words (D1 FTS5, prefix matching), a postcode or postcode
@@ -392,7 +407,11 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 | `GET /api/venues?q=\|near=lat,lng&kind=&page=` | – | Search the pub directory (our data only) |
 | `GET /api/venues/regions` | – | Regions with venue and town counts |
 | `GET /api/venues/towns?region=` | – | Towns (all, or in one region) with counts and council, for browsing |
-| `PATCH /api/admin/venues/:slug` | admin | `{ name?, kind?, hidden? }` correct a venue; locks it against re-imports |
+| `PATCH /api/admin/venues/:slug` | admin | `{ name?, kind?, address?, town?, locality?, postcode?, hidden? }` edit a venue (locks it against re-imports; showing it or giving it a drinking kind approves it) |
+| `GET /api/admin/venues/discover/plan?authorityId=` | admin | Cells covering the area, and the check's start time |
+| `POST /api/admin/venues/discover/cell` | admin | `{ authorityId, cell }` one Google search; `saturated` means split it |
+| `POST /api/admin/venues/discover/finish` | admin | `{ authorityId, startedAt }` hides what Google didn't confirm |
+| `GET /api/admin/venues/candidates?authorityId=` / `POST` / `DELETE …/candidates/:placeId` | admin | Google finds with no FSA record: list, add (`{ name, postcode }`), dismiss |
 | `GET /api/venues/in?b=south,west,north,east&kind=` | – | Venues on the visible part of a map (max 500; 400 `zoom_in` if the area is too big) |
 | `GET /api/venues/area/:area?kind=&page=` | – | Every venue in a town (by `town_slug`), council area or postcode district |
 | `GET /api/venues/:slug` | – | A pub's page: our data, hygiene rating, live Google details once matched, public crawls including it |

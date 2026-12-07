@@ -5,7 +5,9 @@ import type {
   CitySuggestion,
   CommunityPage,
   CrawlRating,
+  DiscoveryBox,
   FsaAuthority,
+  GoogleCandidate,
   RegionSummary,
   TownsResult,
   VenueDetails,
@@ -126,8 +128,9 @@ export const api = {
     if (opts.page) params.set("page", String(opts.page));
     return request<VenueSearchResult>(`/api/venues?${params}`);
   },
-  areaVenues(area: string, opts: { kind?: string; page?: number } = {}) {
+  areaVenues(area: string, opts: { kind?: string; page?: number; all?: boolean } = {}) {
     const params = new URLSearchParams();
+    if (opts.all) params.set("all", "1");
     if (opts.kind) params.set("kind", opts.kind);
     if (opts.page) params.set("page", String(opts.page));
     return request<VenueSearchResult>(`/api/venues/area/${encodeURIComponent(area)}?${params}`);
@@ -154,6 +157,35 @@ export const api = {
   },
   fsaAuthorities() {
     return request<{ authorities: FsaAuthority[] }>("/api/admin/venues/authorities").then((r) => r.authorities);
+  },
+  discoveryPlan(authorityId: number) {
+    return request<{ startedAt: string; cells: DiscoveryBox[] }>(`/api/admin/venues/discover/plan?authorityId=${authorityId}`);
+  },
+  discoverCell(authorityId: number, cell: DiscoveryBox) {
+    return request<{ found: number; matched: number; candidates: number; saturated: boolean }>(
+      "/api/admin/venues/discover/cell",
+      { method: "POST", body: JSON.stringify({ authorityId, cell }) },
+    );
+  },
+  finishDiscovery(authorityId: number, startedAt: string) {
+    return request<{ verified: number; hidden: number; candidates: number }>("/api/admin/venues/discover/finish", {
+      method: "POST",
+      body: JSON.stringify({ authorityId, startedAt }),
+    });
+  },
+  googleCandidates(authorityId: number) {
+    return request<{ candidates: GoogleCandidate[] }>(`/api/admin/venues/candidates?authorityId=${authorityId}`).then(
+      (r) => r.candidates,
+    );
+  },
+  addCandidate(placeId: string, name: string, postcode: string) {
+    return request<{ slug: string }>(`/api/admin/venues/candidates/${placeId}`, {
+      method: "POST",
+      body: JSON.stringify({ name, postcode }),
+    });
+  },
+  dismissCandidate(placeId: string) {
+    return request<{ ok: true }>(`/api/admin/venues/candidates/${placeId}`, { method: "DELETE" });
   },
   importAuthority(authorityId: number) {
     return request<{ name: string; fetched: number; added: number; updated: number; closed: number; total: number }>(

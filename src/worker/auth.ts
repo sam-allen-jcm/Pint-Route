@@ -73,7 +73,9 @@ async function ensureUsername(env: Env, row: UserFields): Promise<UserFields> {
     const name = await freshUsername(env);
     try {
       await env.DB.prepare("UPDATE users SET username = ? WHERE id = ? AND username IS NULL").bind(name, row.id).run();
-      const fresh = await env.DB.prepare("SELECT username FROM users WHERE id = ?").bind(row.id).first<{ username: string }>();
+      const fresh = await env.DB.prepare("SELECT username FROM users WHERE id = ?")
+        .bind(row.id)
+        .first<{ username: string }>();
       return { ...row, username: fresh?.username ?? name };
     } catch (err) {
       if (!String(err).includes("UNIQUE")) throw err;
@@ -85,9 +87,7 @@ async function ensureUsername(env: Env, row: UserFields): Promise<UserFields> {
 // ---------- passwords ----------
 
 async function pbkdf2(password: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, [
-    "deriveBits",
-  ]);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt, iterations }, key, 256);
   return new Uint8Array(bits);
 }
@@ -248,12 +248,18 @@ export async function login(request: Request, env: Env, body: Record<string, unk
   const ok = await verifyPassword(password, row?.password_hash ?? DUMMY_HASH);
   if (!row || !ok) throw new HttpError(401, "Email or password is incorrect");
 
-  return json({ user: toUser(await ensureUsername(env, row)) }, { headers: { "Set-Cookie": await startSession(env, row.id) } });
+  return json(
+    { user: toUser(await ensureUsername(env, row)) },
+    { headers: { "Set-Cookie": await startSession(env, row.id) } },
+  );
 }
 
 export async function logout(request: Request, env: Env): Promise<Response> {
   const token = readCookie(request, COOKIE);
-  if (token) await env.DB.prepare("DELETE FROM sessions WHERE id = ?").bind(await sha256(token)).run();
+  if (token)
+    await env.DB.prepare("DELETE FROM sessions WHERE id = ?")
+      .bind(await sha256(token))
+      .run();
   return json({ ok: true }, { headers: { "Set-Cookie": sessionCookie("", 0) } });
 }
 
@@ -347,7 +353,10 @@ export async function resetPassword(env: Env, body: Record<string, unknown>): Pr
     .bind(reset.user_id)
     .first<UserFields>();
   if (!user) throw invalid;
-  return json({ user: toUser(await ensureUsername(env, user)) }, { headers: { "Set-Cookie": await startSession(env, user.id) } });
+  return json(
+    { user: toUser(await ensureUsername(env, user)) },
+    { headers: { "Set-Cookie": await startSession(env, user.id) } },
+  );
 }
 
 // ---------- email verification ----------
@@ -384,9 +393,7 @@ export async function verifyEmail(env: Env, body: Record<string, unknown>): Prom
   const token = typeof body.token === "string" && body.token.length <= 100 ? body.token : "";
   const invalid = new HttpError(400, "This link is invalid or has expired. Log in and request a new one.");
   if (!token) throw invalid;
-  const row = await env.DB.prepare(
-    "SELECT user_id FROM email_verifications WHERE id = ? AND expires_at > ?",
-  )
+  const row = await env.DB.prepare("SELECT user_id FROM email_verifications WHERE id = ? AND expires_at > ?")
     .bind(await sha256(token), new Date().toISOString())
     .first<{ user_id: number }>();
   if (!row) throw invalid;
@@ -404,9 +411,8 @@ export async function resendVerification(request: Request, env: Env, ctx: Execut
   const user = await requireUser(request, env);
   if (user.emailVerified) return json({ ok: true, alreadyVerified: true });
   await rateLimit(request, env, "verify", user.email);
-  const row = await env.DB.prepare(`SELECT ${USER_COLS} FROM users WHERE id = ?`)
-    .bind(user.id)
-    .first<UserFields>();
-  if (row) ctx.waitUntil(sendVerification(env, request, row).catch((err) => console.error("verification email failed", err)));
+  const row = await env.DB.prepare(`SELECT ${USER_COLS} FROM users WHERE id = ?`).bind(user.id).first<UserFields>();
+  if (row)
+    ctx.waitUntil(sendVerification(env, request, row).catch((err) => console.error("verification email failed", err)));
   return json({ ok: true });
 }

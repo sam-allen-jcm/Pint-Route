@@ -159,7 +159,9 @@ export function searchPlaces(
 ): Promise<PlaceSummary[]> {
   const q = query.trim();
   const nearKey = near ? `${near.lat.toFixed(3)},${near.lng.toFixed(3)}` : "";
-  const biasKey = bias ? [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((n) => n.toFixed(2)).join(",") : "";
+  const biasKey = bias
+    ? [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((n) => n.toFixed(2)).join(",")
+    : "";
   const rect = (b: Bounds) => ({
     rectangle: {
       low: { latitude: b.low.lat, longitude: b.low.lng },
@@ -434,7 +436,9 @@ export function suggestPlaces(
   const q = input.trim();
   if (q.length < 2) return Promise.resolve([]);
   const country = countryCode && countryName(countryCode) ? countryCode : null;
-  const biasKey = bias ? [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((v) => v.toFixed(2)).join(",") : "";
+  const biasKey = bias
+    ? [bias.low.lat, bias.low.lng, bias.high.lat, bias.high.lng].map((v) => v.toFixed(2)).join(",")
+    : "";
   return cached(`anyplace:${country ?? ""}:${biasKey}:${q.toLowerCase()}`, SEARCH_TTL, async () => {
     const data = await google<{
       suggestions?: {

@@ -140,7 +140,9 @@ export function AuthPage({ mode }: { mode: "login" | "register" }) {
 
           <button
             className="btn btn-primary btn-block"
-            disabled={busy || !email.trim() || !password || (isRegister && (!name.trim() || !agreed || !usernameOk(username)))}
+            disabled={
+              busy || !email.trim() || !password || (isRegister && (!name.trim() || !agreed || !usernameOk(username)))
+            }
           >
             {busy ? "One moment…" : isRegister ? "Create account" : "Log in"}
           </button>

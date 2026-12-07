@@ -16,11 +16,10 @@ export const KIND_FILTERS: { value: string; label: string }[] = [
   { value: "bar", label: "Bars" },
   { value: "taproom", label: "Taprooms" },
   { value: "nightclub", label: "Nightclubs" },
-  { value: "club", label: "Clubs" },
 ];
 
-/** Admins also get a chip for "other" venues (gyms, halls, caterers…), to check and correct them. */
-export const ADMIN_KIND_FILTERS = [...KIND_FILTERS, { value: "other", label: "Other" }];
+/** Admins also see what the public can't: clubs, and everything not listed (to check and correct). */
+export const ADMIN_KIND_FILTERS = [...KIND_FILTERS, { value: "other", label: "Not listed" }];
 
 /** "Reading" → "reading", "Newcastle upon Tyne" → "newcastle-upon-tyne" (area page URLs). */
 export function areaSlug(area: string): string {

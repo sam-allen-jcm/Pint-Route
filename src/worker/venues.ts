@@ -44,6 +44,7 @@ interface VenueRow {
   locality: string | null;
   region: string | null;
   admin_locked: number;
+  verified: number | null;
   postcode: string | null;
   outcode: string | null;
   local_authority: string | null;
@@ -59,7 +60,7 @@ interface VenueRow {
 
 // ---------- tidying the FSA's data ----------
 
-function slugify(s: string): string {
+export function slugify(s: string): string {
   return s
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
@@ -72,7 +73,7 @@ function slugify(s: string): string {
     .replace(/-+$/, "");
 }
 
-function normalisePostcode(pc: string | null | undefined): { postcode: string | null; outcode: string | null } {
+export function normalisePostcode(pc: string | null | undefined): { postcode: string | null; outcode: string | null } {
   const compact = (pc ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   if (compact.length < 5 || compact.length > 7) return { postcode: pc?.trim() || null, outcode: null };
   const outcode = compact.slice(0, -3);
@@ -141,10 +142,16 @@ function councilAsTown(authority: string | null): string | null {
 /** Admin: council areas in the FSA data, with what we've imported. */
 export async function listAuthorities(env: Env): Promise<FsaAuthority[]> {
   const records = await fsaAuthorityRecords(env);
-  const { results } = await env.DB.prepare("SELECT authority_id, venue_count, imported_at FROM fsa_imports").all<{
+  const { results } = await env.DB.prepare(
+    `SELECT authority_id, venue_count, imported_at, discovered_at,
+            (SELECT COUNT(*) FROM google_candidates g WHERE g.authority_id = fsa_imports.authority_id AND g.dismissed = 0) AS candidates
+     FROM fsa_imports`,
+  ).all<{
     authority_id: number;
     venue_count: number;
     imported_at: string;
+    discovered_at: string | null;
+    candidates: number;
   }>();
   const done = new Map(results.map((r) => [r.authority_id, r]));
   return records
@@ -154,6 +161,8 @@ export async function listAuthorities(env: Env): Promise<FsaAuthority[]> {
       region: a.RegionName?.trim() || null,
       importedAt: done.get(a.LocalAuthorityId)?.imported_at ?? null,
       venueCount: done.get(a.LocalAuthorityId)?.venue_count ?? 0,
+      discoveredAt: done.get(a.LocalAuthorityId)?.discovered_at ?? null,
+      candidates: done.get(a.LocalAuthorityId)?.candidates ?? 0,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -275,10 +284,15 @@ export async function importAuthority(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'fsa', ?)
      ON CONFLICT (fsa_id) DO UPDATE SET
        name = CASE WHEN venues.admin_locked = 1 THEN venues.name ELSE excluded.name END,
-       kind = CASE WHEN venues.admin_locked = 1 THEN venues.kind ELSE excluded.kind END,
-       address = excluded.address, town = excluded.town, town_slug = excluded.town_slug,
-       locality = excluded.locality, region = excluded.region,
-       postcode = excluded.postcode, outcode = excluded.outcode, local_authority = excluded.local_authority,
+       kind = CASE WHEN venues.admin_locked = 1 OR venues.verified = 1 THEN venues.kind ELSE excluded.kind END,
+       address = CASE WHEN venues.admin_locked = 1 THEN venues.address ELSE excluded.address END,
+       town = CASE WHEN venues.admin_locked = 1 THEN venues.town ELSE excluded.town END,
+       town_slug = CASE WHEN venues.admin_locked = 1 THEN venues.town_slug ELSE excluded.town_slug END,
+       locality = CASE WHEN venues.admin_locked = 1 THEN venues.locality ELSE excluded.locality END,
+       region = excluded.region,
+       postcode = CASE WHEN venues.admin_locked = 1 THEN venues.postcode ELSE excluded.postcode END,
+       outcode = CASE WHEN venues.admin_locked = 1 THEN venues.outcode ELSE excluded.outcode END,
+       local_authority = excluded.local_authority,
        lat = excluded.lat, lng = excluded.lng, fsa_authority_id = excluded.fsa_authority_id,
        hygiene_rating = excluded.hygiene_rating, hygiene_rating_date = excluded.hygiene_rating_date,
        seen_at = excluded.seen_at,
@@ -311,7 +325,7 @@ export async function importAuthority(
 
   // Gone from the FSA's register: most likely closed.
   const closed = await env.DB.prepare(
-    "UPDATE venues SET status = 'closed' WHERE fsa_authority_id = ? AND status = 'active' AND (seen_at IS NULL OR seen_at < ?)",
+    "UPDATE venues SET status = 'closed' WHERE fsa_authority_id = ? AND source = 'fsa' AND status = 'active' AND (seen_at IS NULL OR seen_at < ?)",
   )
     .bind(authorityId, started)
     .run();
@@ -339,10 +353,10 @@ export async function importAuthority(
 
 // ---------- searching ----------
 
-const LIST_COLS = "slug, name, kind, town, locality, postcode, lat, lng";
+const LIST_COLS = "slug, name, kind, town, town_slug, locality, postcode, lat, lng";
 
 function toSummary(
-  r: Pick<VenueRow, "slug" | "name" | "kind" | "town" | "locality" | "postcode" | "lat" | "lng">,
+  r: Pick<VenueRow, "slug" | "name" | "kind" | "town" | "town_slug" | "locality" | "postcode" | "lat" | "lng">,
   from?: LatLng,
 ): VenueSummary {
   const location = r.lat !== null && r.lng !== null ? { lat: r.lat, lng: r.lng } : null;
@@ -351,6 +365,7 @@ function toSummary(
     name: r.name,
     kind: r.kind,
     town: r.town,
+    townSlug: r.town_slug,
     locality: r.locality,
     postcode: r.postcode,
     location,
@@ -358,7 +373,7 @@ function toSummary(
   };
 }
 
-function metres(a: LatLng, b: LatLng): number {
+export function metres(a: LatLng, b: LatLng): number {
   const R = 6_371_000;
   const toRad = (d: number) => (d * Math.PI) / 180;
   const dLat = toRad(b.lat - a.lat);
@@ -369,10 +384,13 @@ function metres(a: LatLng, b: LatLng): number {
 
 /** SQL for the kind filter. Members' clubs are left out unless asked for. */
 function kindFilter(kind: string | null): { sql: string; binds: string[] } {
-  const kinds = ["pub", "bar", "taproom", "nightclub", "club", "other"];
-  if (kind && kinds.includes(kind)) return { sql: "kind = ?", binds: [kind] };
-  // By default: drinking places only (no members' clubs, gyms, halls…).
-  return { sql: "kind NOT IN ('club', 'other')", binds: [] };
+  // Admins' "Not listed" view: everything the public can't see (not confirmed yet, or not a pub).
+  if (kind === "other") return { sql: "(kind IN ('club', 'other') OR verified IS NOT 1)", binds: [] };
+  const kinds = ["pub", "bar", "taproom", "nightclub"];
+  // The public only sees venues confirmed by Google (or approved by an admin), so a town only
+  // appears once an admin has fully imported it.
+  if (kind && kinds.includes(kind)) return { sql: "kind = ? AND verified = 1", binds: [kind] };
+  return { sql: "kind NOT IN ('club', 'other') AND verified = 1", binds: [] };
 }
 
 /** GET /api/venues?q=&near=lat,lng&kind=&page= */
@@ -435,9 +453,9 @@ export async function searchVenues(env: Env, params: URLSearchParams): Promise<V
     .map((w) => (w.length > 3 && w.endsWith("s") ? `("${w}"* OR "${w.slice(0, -1)}")` : `"${w}"*`))
     .join(" AND "); // FTS5 needs an explicit AND next to brackets
   const { results } = await env.DB.prepare(
-    `SELECT v.slug, v.name, v.kind, v.town, v.locality, v.postcode, v.lat, v.lng
+    `SELECT v.slug, v.name, v.kind, v.town, v.town_slug, v.locality, v.postcode, v.lat, v.lng
      FROM venues_fts f JOIN venues v ON v.id = f.rowid
-     WHERE venues_fts MATCH ? AND v.status = 'active' AND v.${kind.sql.replace(/^kind/, "kind")}
+     WHERE venues_fts MATCH ? AND v.status = 'active' AND ${kind.sql}
      ORDER BY bm25(venues_fts, 10.0, 3.0, 2.0, 1.0), v.name
      LIMIT ? OFFSET ?`,
   )
@@ -456,6 +474,8 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
   if (!raw) throw new HttpError(404, "Area not found");
   const kind = kindFilter(params.get("kind"));
   const page = Math.min(Math.max(Number(params.get("page")) || 0, 0), 50);
+  // ?all=1: the whole area in one go (for the town list, sorted by distance on the phone).
+  const size = params.get("all") === "1" ? 500 : AREA_PAGE_SIZE;
   const upper = raw.toUpperCase();
   const where = OUTCODE_RE.test(upper.replace(/\s/g, ""))
     ? { sql: "outcode = ?", bind: upper.replace(/\s/g, ""), name: upper.replace(/\s/g, "") }
@@ -473,7 +493,7 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
     env.DB.prepare(
       `SELECT ${LIST_COLS} FROM venues WHERE ${where.sql} AND status = 'active' AND ${kind.sql}
        ORDER BY name LIMIT ? OFFSET ?`,
-    ).bind(...binds, ...kind.binds, AREA_PAGE_SIZE + 1, page * AREA_PAGE_SIZE),
+    ).bind(...binds, ...kind.binds, size + 1, page * size),
   ]);
   const total = (count.results[0] as { n: number } | undefined)?.n ?? 0;
   const rows = list.results as VenueRow[];
@@ -490,8 +510,8 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
     east: number | null;
   };
   return {
-    venues: rows.slice(0, AREA_PAGE_SIZE).map((r) => toSummary(r)),
-    nextPage: rows.length > AREA_PAGE_SIZE ? page + 1 : null,
+    venues: rows.slice(0, size).map((r) => toSummary(r)),
+    nextPage: rows.length > size ? page + 1 : null,
     areaName,
     total,
     bounds:
@@ -527,7 +547,8 @@ export async function venuesInBounds(env: Env, params: URLSearchParams): Promise
 }
 
 /** GET /api/venues/towns: every town with venues, for "Browse by town" (cached for 10 minutes). */
-const DRINKING = "status = 'active' AND kind NOT IN ('club', 'other')";
+/** What the public sees: confirmed drinking places only. */
+const DRINKING = "status = 'active' AND kind NOT IN ('club', 'other') AND verified = 1";
 
 /** GET /api/venues/regions: regions (South East, Wales…) with how many venues and towns each has. */
 export function listRegions(env: Env): Promise<RegionSummary[]> {
@@ -565,7 +586,7 @@ export async function listTowns(env: Env, regionSlug: string | null = null): Pro
 }
 
 /** Clears the region and town lists after an import (they're cached per data centre). */
-async function forgetPlaceLists(region: string | null) {
+export async function forgetPlaceLists(region: string | null) {
   await Promise.all([
     forget("venues:regions"),
     forget("venues:towns:all"),
@@ -577,10 +598,43 @@ async function forgetPlaceLists(region: string | null) {
 export async function adminUpdateVenue(
   env: Env,
   slug: string,
-  body: { name?: unknown; kind?: unknown; hidden?: unknown },
+  body: {
+    name?: unknown;
+    kind?: unknown;
+    hidden?: unknown;
+    address?: unknown;
+    town?: unknown;
+    locality?: unknown;
+    postcode?: unknown;
+  },
 ): Promise<void> {
   const sets: string[] = [];
   const values: unknown[] = [];
+  const text = (v: unknown, max: number, label: string): string | null => {
+    if (typeof v !== "string") throw new HttpError(400, `Invalid ${label}`);
+    const t = v.trim().replace(/\s+/g, " ");
+    if (t.length > max) throw new HttpError(400, `${label} must be ${max} characters or fewer`);
+    return t || null;
+  };
+  if (body.address !== undefined) {
+    sets.push("address = ?");
+    values.push(text(body.address, 200, "Address") ?? "");
+  }
+  if (body.town !== undefined) {
+    const town = text(body.town, 60, "Town");
+    sets.push("town = ?", "town_slug = ?");
+    values.push(town, town ? slugify(town) : null);
+  }
+  if (body.locality !== undefined) {
+    sets.push("locality = ?");
+    values.push(text(body.locality, 60, "Village or area"));
+  }
+  if (body.postcode !== undefined) {
+    const { postcode, outcode } = normalisePostcode(text(body.postcode, 10, "Postcode"));
+    if (body.postcode && !outcode) throw new HttpError(400, "Enter a valid UK postcode");
+    sets.push("postcode = ?", "outcode = ?");
+    values.push(postcode, outcode);
+  }
   if (typeof body.name === "string") {
     const name = body.name.trim().replace(/\s+/g, " ");
     if (!name || name.length > 100) throw new HttpError(400, "Enter a name (up to 100 characters)");
@@ -592,10 +646,14 @@ export async function adminUpdateVenue(
       throw new HttpError(400, "Unknown kind");
     sets.push("kind = ?");
     values.push(body.kind);
+    // Marking it as a pub, bar, taproom or nightclub approves it for the directory.
+    if (["pub", "bar", "taproom", "nightclub"].includes(body.kind)) sets.push("verified = 1");
   }
   if (typeof body.hidden === "boolean") {
     sets.push("status = ?");
     values.push(body.hidden ? "hidden" : "active");
+    // Showing a venue is an admin's approval: it's listed even if Google didn't confirm it.
+    if (!body.hidden) sets.push("verified = 1");
   }
   if (!sets.length) throw new HttpError(400, "Nothing to update");
   const res = await env.DB.prepare(
@@ -658,8 +716,8 @@ async function linkToGoogle(env: Env, v: VenueRow): Promise<string | null> {
 
 /** GET /api/venues/:slug */
 export async function getVenue(env: Env, slug: string, asAdmin = false): Promise<VenueDetails> {
-  // Hidden venues are only visible to admins (so they can un-hide them).
-  const v = await env.DB.prepare(`SELECT * FROM venues WHERE slug = ? ${asAdmin ? "" : "AND status != 'hidden'"}`)
+  // Only listed venues are public; admins see everything (so they can check and approve it).
+  const v = await env.DB.prepare(`SELECT * FROM venues WHERE slug = ? ${asAdmin ? "" : `AND ${DRINKING}`}`)
     .bind(slug)
     .first<VenueRow>();
   if (!v) throw new HttpError(404, "We couldn't find that venue");
@@ -690,6 +748,7 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
     townSlug: v.town_slug,
     region: v.region,
     hidden: v.status === "hidden",
+    listed: v.status === "active" && v.verified === 1 && !["club", "other"].includes(v.kind),
     adminLocked: v.admin_locked === 1,
     localAuthority: v.local_authority,
     hygiene:

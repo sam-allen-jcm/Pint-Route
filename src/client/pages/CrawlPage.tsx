@@ -618,7 +618,7 @@ export function CrawlPage() {
             ))}
           {!canEdit && !crawl.isPublic && (
             <div className="banner">
-              👀 You're viewing a shared crawl (read-only). <Link to="/">Plan your own on Pint Route</Link>
+              👀 You're viewing a shared crawl (read-only). <Link to="/crawls/new">Plan your own on Pint Route</Link>
               {user === null && (
                 <>
                   {" "}

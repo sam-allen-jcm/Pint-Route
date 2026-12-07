@@ -2358,3 +2358,126 @@ input[type="time"]::-webkit-date-and-time-value {
   font-weight: 600;
   text-decoration: none;
 }
+.authority-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 4px;
+}
+.import-progress {
+  color: var(--sign-green-2);
+  font-weight: 600;
+}
+.google-find {
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.google-find-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.google-find-form input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+/* ---------- home: three ways in ---------- */
+.home-options {
+  display: grid;
+  gap: 12px;
+  margin: 22px 0 26px;
+}
+.home-option {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  text-decoration: none;
+}
+.home-option:hover {
+  border-color: var(--brass);
+}
+.home-option-icon {
+  font-size: 2rem;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  border-radius: 12px;
+}
+.home-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.home-option-title {
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: 700;
+}
+.home-option-sub {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* ---------- town pub list ---------- */
+.venue-card-link {
+  gap: 12px;
+  justify-content: flex-start;
+}
+.venue-icon {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  background: var(--surface-2);
+  border-radius: 10px;
+}
+.venue-card-link .crawl-link-text {
+  flex: 1;
+}
+.venue-rating {
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.venue-distance {
+  flex: none;
+  font-weight: 700;
+  color: var(--sign-green-2);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.town-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 12px 0 4px;
+}
+.town-tools .segmented {
+  margin-top: 0;
+}
+.town-tools .btn {
+  text-decoration: none;
+}
+.name-search {
+  margin-top: 28px;
+}
+.admin-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}

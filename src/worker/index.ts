@@ -34,6 +34,15 @@ import { HttpError, json, readJson } from "./http";
 import { getStats, isAdmin, requireAdmin } from "./stats";
 import { getGoogleQuotas } from "./googleCloud";
 import {
+  addCandidate,
+  type Box,
+  discoverCell,
+  discoveryPlan,
+  dismissCandidate,
+  finishDiscovery,
+  listCandidates,
+} from "./venueDiscovery";
+import {
   adminUpdateVenue,
   areaVenues,
   getVenue,
@@ -82,7 +91,10 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   // ---- Places (live from Google, short-lived cache) ----
   // Anything that may call Google is rate-limited per IP to protect the API bill.
   const googleBacked =
-    path.startsWith("/api/places") || path.startsWith("/api/venues") || path === "/api/community" || /^\/api\/crawls\/[a-z0-9]+\/(route|stops)$/.test(path);
+    path.startsWith("/api/places") ||
+    path.startsWith("/api/venues") ||
+    path === "/api/community" ||
+    /^\/api\/crawls\/[a-z0-9]+\/(route|stops)$/.test(path);
   if (googleBacked && env.GOOGLE_LIMITER) {
     const ip = request.headers.get("CF-Connecting-IP") ?? "local";
     if (!(await env.GOOGLE_LIMITER.limit({ key: ip })).success) {
@@ -120,9 +132,7 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);
     if (ids.length > MAX_STOPS || !ids.every(isPlaceId)) throw new HttpError(400, "Invalid ids");
     const results = await Promise.allSettled(ids.map((id) => getPlace(env, id)));
-    const places = Object.fromEntries(
-      results.flatMap((r, i) => (r.status === "fulfilled" ? [[ids[i], r.value]] : [])),
-    );
+    const places = Object.fromEntries(results.flatMap((r, i) => (r.status === "fulfilled" ? [[ids[i], r.value]] : [])));
     return json({ places }, { headers: { "Cache-Control": "private, max-age=120" } });
   }
 
@@ -226,6 +236,39 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     await requireAdmin(request, env);
     await adminUpdateVenue(env, m[1], await readJson(request));
     return json(await getVenue(env, m[1], true));
+  }
+  // ---- Admin: Google decides what's a pub ----
+  if (path === "/api/admin/venues/discover/plan" && method === "GET") {
+    await requireAdmin(request, env);
+    return json(await discoveryPlan(env, Number(url.searchParams.get("authorityId"))));
+  }
+  if (path === "/api/admin/venues/discover/cell" && method === "POST") {
+    await requireAdmin(request, env);
+    const body = await readJson(request);
+    const c = body.cell as Record<string, unknown> | undefined;
+    const cell =
+      c && ["south", "west", "north", "east"].every((k) => typeof c[k] === "number") ? (c as unknown as Box) : null;
+    if (!cell) throw new HttpError(400, "Invalid cell");
+    return json(await discoverCell(env, Number(body.authorityId), cell));
+  }
+  if (path === "/api/admin/venues/discover/finish" && method === "POST") {
+    await requireAdmin(request, env);
+    const body = await readJson(request);
+    const result = await finishDiscovery(env, Number(body.authorityId), String(body.startedAt ?? ""));
+    track("venues_discovered");
+    return json(result);
+  }
+  if (path === "/api/admin/venues/candidates" && method === "GET") {
+    await requireAdmin(request, env);
+    return json({ candidates: await listCandidates(env, Number(url.searchParams.get("authorityId"))) });
+  }
+  if ((m = path.match(/^\/api\/admin\/venues\/candidates\/([A-Za-z0-9_-]{10,400})$/))) {
+    await requireAdmin(request, env);
+    if (method === "POST") return json(await addCandidate(env, m[1], await readJson(request)), { status: 201 });
+    if (method === "DELETE") {
+      await dismissCandidate(env, m[1]);
+      return json({ ok: true });
+    }
   }
   if (path === "/api/admin/venues/authorities" && method === "GET") {
     await requireAdmin(request, env);
@@ -335,7 +378,8 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   if ((m = path.match(new RegExp(`^/api/crawls/${SLUG}/route$`))) && method === "GET") {
     const param = url.searchParams.get("stops");
     const order = param === null ? null : param.split(",").filter(Boolean).map(Number);
-    if (order && (order.length > MAX_STOPS || !order.every(Number.isInteger))) throw new HttpError(400, "Invalid stops");
+    if (order && (order.length > MAX_STOPS || !order.every(Number.isInteger)))
+      throw new HttpError(400, "Invalid stops");
     // No browser caching: the route changes whenever stops change (the Worker
     // still caches Google's answer per place sequence).
     const { meetPlaceId, stops } = await getStopsForRoute(env, m[1], order, request);

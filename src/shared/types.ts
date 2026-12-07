@@ -243,6 +243,8 @@ export interface VenueSummary {
   kind: VenueKind;
   /** Postal town or city, e.g. "Newbury". */
   town: string | null;
+  /** For links to the town's page, e.g. "newbury". */
+  townSlug: string | null;
   /** Village or district, e.g. "Chieveley". */
   locality: string | null;
   postcode: string | null;
@@ -285,6 +287,8 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   /** Admins only see these as true: hidden from the directory, or corrected by hand. */
   hidden: boolean;
   adminLocked: boolean;
+  /** Shown to the public (confirmed by Google or approved by an admin). */
+  listed: boolean;
   /** Google Place ID, needed to add the venue to a crawl. */
   placeId: string | null;
   /** Public crawls that include this venue. */
@@ -321,6 +325,24 @@ export interface FsaAuthority {
   region: string | null;
   importedAt: string | null;
   venueCount: number;
+  /** When Google last checked which of the area's venues are pubs. */
+  discoveredAt: string | null;
+  /** Google finds with no FSA record, waiting for an admin. */
+  candidates: number;
+}
+
+export interface DiscoveryBox {
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+}
+
+export interface GoogleCandidate {
+  placeId: string;
+  kind: string;
+  /** Google's live details, to check the find (never stored). */
+  place: PlaceDetails | null;
 }
 
 export const MAX_STOPS = 25;
