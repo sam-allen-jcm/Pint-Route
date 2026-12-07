@@ -386,6 +386,14 @@ const isHidden = (v: AdminVenueRow) => v.status === "hidden" || (!v.listed && Bo
 /** The table's filters. Each is kept in the address (?pub=yes&chk=no), so a filtered view can be bookmarked. */
 const FILTERS: Filter[] = [
   {
+    key: "open",
+    label: "Trading",
+    options: [
+      { value: "yes", label: "Open", test: (v) => v.status !== "closed" },
+      { value: "no", label: "Closed", test: (v) => v.status === "closed" },
+    ],
+  },
+  {
     key: "pub",
     label: "Published",
     options: [
@@ -573,9 +581,15 @@ function VenueTable({
   const setKind = (v: AdminVenueRow, kind: string) =>
     run(`${v.slug}:kind`, () => api.adminUpdateVenue(v.slug, { kind }));
 
-  async function bulk(action: "publish" | "keep_hidden" | "unpublish") {
+  async function bulk(action: "publish" | "keep_hidden" | "unpublish" | "close" | "reopen") {
     const slugs = [...selected];
-    const words = { publish: "Publish", keep_hidden: "Keep hidden", unpublish: "Unpublish" }[action];
+    const words = {
+      publish: "Publish",
+      keep_hidden: "Keep hidden",
+      unpublish: "Unpublish",
+      close: "Mark closed (comes off the site)",
+      reopen: "Reopen",
+    }[action];
     if (!confirm(`${words}: ${slugs.length} ${slugs.length === 1 ? "pub" : "pubs"}?`)) return;
     await run(`bulk:${action}`, async () => {
       const { changed } = await api.adminBulkPubs(slugs, action);
@@ -659,6 +673,12 @@ function VenueTable({
             </button>
             <button className="btn btn-small btn-ghost" disabled={busy !== null} onClick={() => bulk("unpublish")}>
               Unpublish
+            </button>
+            <button className="btn btn-small btn-danger" disabled={busy !== null} onClick={() => bulk("close")}>
+              Mark closed
+            </button>
+            <button className="btn btn-small btn-ghost" disabled={busy !== null} onClick={() => bulk("reopen")}>
+              Reopen
             </button>
             <button className="text-btn small" onClick={() => setSelected(new Set())}>
               Clear
@@ -750,7 +770,15 @@ function VenueTable({
                   </td>
                   <td>
                     <div className="venue-row-actions">
-                      {v.listed ? (
+                      {v.status === "closed" ? (
+                        <button
+                          className="btn btn-small btn-ghost"
+                          disabled={working}
+                          onClick={() => run(`${v.slug}:reopen`, () => api.adminBulkPubs([v.slug], "reopen"))}
+                        >
+                          Reopen
+                        </button>
+                      ) : v.listed ? (
                         <button
                           className="btn btn-small btn-ghost"
                           disabled={working}

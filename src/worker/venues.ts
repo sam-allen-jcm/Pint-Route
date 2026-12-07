@@ -767,6 +767,8 @@ export async function adminUpdateVenue(
     resetFields?: unknown;
     /** The map marker, placed by an admin: { lat, lng }. */
     location?: unknown;
+    /** true: mark it closed (off the site; crawls show it as closed). Reopen with hidden: false. */
+    closed?: unknown;
   },
 ): Promise<string> {
   const current = await env.DB.prepare(
@@ -917,6 +919,10 @@ export async function adminUpdateVenue(
     touched.add("kind");
     sets.push("extra_kinds = ?");
     values.push(kindsColumn([...new Set(body.extraKinds as string[])]));
+  }
+  if (body.closed === true) {
+    touched.add("status");
+    sets.push("status = 'closed'", "fsa_gone_at = NULL");
   }
   if (typeof body.hidden === "boolean") {
     touched.add("status");

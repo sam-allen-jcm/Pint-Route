@@ -230,7 +230,7 @@ export async function adminVenues(
   else if (status === "changed") where.push("checked_at IS NOT NULL AND fsa_changed_at > checked_at");
   const town = params.get("town");
   if (town && /^[a-z0-9-]{1,60}$/.test(town)) {
-    where.push("town_slug = ? AND status != 'closed'");
+    where.push("town_slug = ?"); // closed ones too: the table can filter them
     binds.push(town);
   }
   const kind = params.get("kind");
@@ -359,6 +359,24 @@ export async function bulkVenues(
     }
     if (body.action !== "unpublish") {
       for (const slug of slugs) await markReviewed(env, slug).run();
+    }
+    await forgetPlaceLists(null);
+    await audit(env, admin, `venue.bulk_${body.action}`, "venue", null, { count: changed, slugs: slugs.slice(0, 20) });
+    return { changed };
+  }
+  // Closed for good, or open again (the admin's decision: later FSA updates leave it alone).
+  if (body.action === "close" || body.action === "reopen") {
+    let changed = 0;
+    for (let i = 0; i < slugs.length; i += 90) {
+      const chunk = slugs.slice(i, i + 90);
+      const res = await env.DB.prepare(
+        `UPDATE venues SET status = ${body.action === "close" ? "'closed'" : "'active'"}, fsa_gone_at = NULL,
+           admin_locked = 1, edited_fields = ${addEdited(["status"])}, updated_at = ?
+         WHERE slug IN (${chunk.map(() => "?").join(",")})`,
+      )
+        .bind(now(), ...chunk)
+        .run();
+      changed += res.meta.changes ?? 0;
     }
     await forgetPlaceLists(null);
     await audit(env, admin, `venue.bulk_${body.action}`, "venue", null, { count: changed, slugs: slugs.slice(0, 20) });

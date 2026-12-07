@@ -192,7 +192,7 @@ export const api = {
   adminAddPub(body: Record<string, string>) {
     return request<{ slug: string }>("/api/admin/pubs", { method: "POST", body: JSON.stringify(body) });
   },
-  adminBulkPubs(slugs: string[], action: "approve" | "hide" | "show" | "publish" | "keep_hidden" | "unpublish") {
+  adminBulkPubs(slugs: string[], action: "approve" | "hide" | "show" | "publish" | "keep_hidden" | "unpublish" | "close" | "reopen") {
     return request<{ changed: number }>("/api/admin/pubs/bulk", {
       method: "POST",
       body: JSON.stringify({ slugs, action }),

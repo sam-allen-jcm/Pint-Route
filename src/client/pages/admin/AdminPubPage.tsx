@@ -310,7 +310,15 @@ function Listing({
   return (
     <section className={`card stats-card listing-card ${venue.listed ? "is-listed" : ""}`}>
       <div className="section-head">
-        <strong>{venue.listed ? "✓ Published (public)" : a.checkedAt ? "Kept hidden" : "Not published yet"}</strong>
+        <strong>
+          {a.status === "closed"
+            ? "Closed"
+            : venue.listed
+              ? "✓ Published (public)"
+              : a.checkedAt
+                ? "Kept hidden"
+                : "Not published yet"}
+        </strong>
         {venue.listed && (
           <button className="btn btn-ghost btn-small" onClick={() => review("unpublish")} disabled={saving}>
             Unpublish
@@ -323,6 +331,22 @@ function Listing({
             disabled={saving}
           >
             Reopen
+          </button>
+        )}
+        {a.status === "active" && (
+          <button
+            className="btn btn-danger btn-small"
+            onClick={() => {
+              if (
+                confirm(
+                  `Mark ${venue.name} as closed? It comes off the site, and crawls that include it show it as closed. You can reopen it later.`,
+                )
+              )
+                save({ closed: true }).catch(() => undefined);
+            }}
+            disabled={saving}
+          >
+            Mark closed
           </button>
         )}
       </div>
