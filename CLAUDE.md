@@ -121,7 +121,7 @@ Public crawls need the owner's email confirmed and at least 2 pubs. Ratings need
 unpublish or delete. Admins also get an "Unpublish" button on public crawls.
 
 **Admin dashboard (`/admin`, `src/worker/admin.ts`, `src/client/pages/admin/`):** Overview, To review, Pubs (table with filters; edit, publish/keep hidden/unpublish,
-mark closed/reopen, one or many; move map markers; add by hand), Imports (FSA + Google check), Users (rename, confirm email, log out everywhere,
+mark closed/reopen, reject with a reason (`status = 'hidden'`, `reject_reason`; counts as checked, never public, left alone by updates)/undo, one or many; move map markers; add by hand), Imports (FSA + Google check), Users (rename, confirm email, log out everywhere,
 suspend, make/remove admin, delete), Crawls & reports, Stats, Activity log. Admins are `users.role = 'admin'`;
 `ADMIN_EMAILS` still works as a fallback. Every admin write must call `audit()`. Admins can't suspend, demote
 or delete themselves, and must remove another admin's role before suspending or deleting them. Two-step login

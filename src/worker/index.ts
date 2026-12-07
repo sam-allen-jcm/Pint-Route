@@ -322,10 +322,18 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
   // ---- Admin: Google decides what's a pub ----
   if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})\/review$/)) && method === "POST") {
     const admin = await requireAdmin(request, env);
-    const action = (await readJson(request)).action;
-    await reviewVenue(env, admin.id, m[1], action);
+    const body = await readJson(request);
+    const action = body.action;
+    await reviewVenue(env, admin.id, m[1], action, body.reason);
     if (action === "publish" || action === "keep_hidden") await markReviewed(env, m[1]).run();
-    await audit(env, admin, `venue.${String(action)}`, "venue", m[1]);
+    await audit(
+      env,
+      admin,
+      `venue.${String(action)}`,
+      "venue",
+      m[1],
+      body.reason ? { reason: body.reason } : undefined,
+    );
     return json(await getVenue(env, m[1], true));
   }
   // ---- Admin: To review ----

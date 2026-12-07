@@ -3332,3 +3332,10 @@ a.admin-tile:hover {
   font-weight: 400;
   opacity: 0.75;
 }
+.badge-rejected {
+  background: color-mix(in srgb, var(--red) 14%, transparent);
+  color: var(--red);
+}
+.reject-select {
+  width: auto;
+}

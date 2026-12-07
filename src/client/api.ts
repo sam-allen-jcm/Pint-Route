@@ -35,6 +35,7 @@ import type {
   Stop,
   User,
   MeetingInput,
+  RejectReason,
   ReviewField,
   ReviewQueue,
 } from "../shared/types";
@@ -180,10 +181,14 @@ export const api = {
     ).then((r) => r.towns);
   },
   /** publish | keep_hidden | unpublish | uncheck; answers with the updated venue. */
-  adminReviewVenue(slug: string, action: "publish" | "keep_hidden" | "unpublish" | "uncheck") {
+  adminReviewVenue(
+    slug: string,
+    action: "publish" | "keep_hidden" | "unpublish" | "uncheck" | "reject" | "unreject",
+    reason?: RejectReason,
+  ) {
     return request<VenueDetails>(`/api/admin/venues/${slug}/review`, {
       method: "POST",
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, reason }),
     });
   },
   adminPublishConfirmed(townSlug: string) {
@@ -192,10 +197,24 @@ export const api = {
   adminAddPub(body: Record<string, string>) {
     return request<{ slug: string }>("/api/admin/pubs", { method: "POST", body: JSON.stringify(body) });
   },
-  adminBulkPubs(slugs: string[], action: "approve" | "hide" | "show" | "publish" | "keep_hidden" | "unpublish" | "close" | "reopen") {
+  adminBulkPubs(
+    slugs: string[],
+    action:
+      | "approve"
+      | "hide"
+      | "show"
+      | "publish"
+      | "keep_hidden"
+      | "unpublish"
+      | "close"
+      | "reopen"
+      | "reject"
+      | "unreject",
+    reason?: RejectReason,
+  ) {
     return request<{ changed: number }>("/api/admin/pubs/bulk", {
       method: "POST",
-      body: JSON.stringify({ slugs, action }),
+      body: JSON.stringify({ slugs, action, reason }),
     });
   },
   adminUsers(params: URLSearchParams) {

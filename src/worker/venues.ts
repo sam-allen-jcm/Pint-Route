@@ -24,7 +24,10 @@ import type { Env } from "./env";
 import { google } from "./google";
 import { HttpError } from "./http";
 import { venuePhotos } from "./photos";
-import { editedColumn, isEdited, parseEdited, type EditableField } from "./venueFields";
+import { addEdited, editedColumn, isEdited, parseEdited, type EditableField } from "./venueFields";
+import { REJECT_REASONS } from "../shared/types";
+
+const addEditedField = (f: EditableField) => addEdited([f]);
 import { HELD } from "./venueReview";
 import { kindsColumn, nameSimilarity, parseVenue } from "./venueParse";
 
@@ -1131,6 +1134,7 @@ async function adminInfo(env: Env, v: VenueRow): Promise<VenueAdminInfo> {
             location: row.fsa_lat !== null && row.fsa_lng !== null ? { lat: row.fsa_lat, lng: row.fsa_lng } : null,
           }
         : null,
+    rejectReason: (v as VenueRow & { reject_reason?: string | null }).reject_reason ?? null,
     mapCentre: near?.lat != null && near?.lng != null ? { lat: near.lat, lng: near.lng } : null,
     checkedAt: row.checked_at,
     checkedBy: checker?.username ?? null,
@@ -1144,7 +1148,13 @@ async function adminInfo(env: Env, v: VenueRow): Promise<VenueAdminInfo> {
  *  publish     → public (and checked)      keep_hidden → checked, not public
  *  unpublish   → not public any more       uncheck     → back to "not checked yet"
  */
-export async function reviewVenue(env: Env, adminId: number, slug: string, action: unknown): Promise<void> {
+export async function reviewVenue(
+  env: Env,
+  adminId: number,
+  slug: string,
+  action: unknown,
+  reason?: unknown,
+): Promise<void> {
   const v = await env.DB.prepare("SELECT id, kind, status, region FROM venues WHERE slug = ?")
     .bind(slug)
     .first<{ id: number; kind: string; status: string; region: string | null }>();
@@ -1165,6 +1175,17 @@ export async function reviewVenue(env: Env, adminId: number, slug: string, actio
     binds = [now, adminId, v.id];
   } else if (action === "unpublish") {
     sql = "UPDATE venues SET published_at = NULL, published_by = NULL WHERE id = ?";
+    binds = [v.id];
+  } else if (action === "reject") {
+    // Not for Pint Route: off the site for good (until undone), counted as checked.
+    if (typeof reason !== "string" || !(reason in REJECT_REASONS)) throw new HttpError(400, "Choose a reason");
+    sql = `UPDATE venues SET status = 'hidden', reject_reason = ?, published_at = NULL, published_by = NULL,
+             checked_at = ?, checked_by = ?, fsa_gone_at = NULL, admin_locked = 1,
+             edited_fields = ${addEditedField("status")} WHERE id = ?`;
+    binds = [reason, now, adminId, v.id];
+  } else if (action === "unreject") {
+    sql = `UPDATE venues SET status = 'active', reject_reason = NULL, admin_locked = 1,
+             edited_fields = ${addEditedField("status")} WHERE id = ? AND status = 'hidden'`;
     binds = [v.id];
   } else if (action === "uncheck") {
     sql = "UPDATE venues SET checked_at = NULL, checked_by = NULL WHERE id = ?";

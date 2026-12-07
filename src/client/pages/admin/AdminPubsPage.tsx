@@ -1,6 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { VENUE_REPORT_REASONS, type AdminVenueRow, type VenueReport } from "../../../shared/types";
+import {
+  REJECT_REASONS,
+  VENUE_REPORT_REASONS,
+  type AdminVenueRow,
+  type RejectReason,
+  type VenueReport,
+} from "../../../shared/types";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { AdminLayout } from "../../components/AdminLayout";
@@ -9,7 +15,7 @@ import { KIND_LABELS } from "../../venues";
 type Town = { name: string; slug: string; total: number; listed: number; checked: number };
 
 function statusBadge(v: AdminVenueRow) {
-  if (v.status === "hidden") return <span className="badge">Hidden</span>;
+  if (v.status === "hidden") return <span className="badge badge-rejected">Rejected</span>;
   if (v.status === "closed") return <span className="badge">Closed</span>;
   if (v.listed) return <span className="badge public">Published</span>;
   return <span className="badge">{v.checkedAt ? "Kept hidden" : "Not published"}</span>;
@@ -377,11 +383,13 @@ function AddPubForm({ onAdded }: { onAdded: (slug: string) => void }) {
 type Filter = {
   key: string;
   label: string;
+  /** Used when the address doesn't say (rejected venues are left out unless asked for). */
+  defaultValue?: string;
   options: { value: string; label: string; test: (v: AdminVenueRow) => boolean }[];
 };
 
-/** Hidden: an admin hid it, or checked it and chose "Keep hidden". */
-const isHidden = (v: AdminVenueRow) => v.status === "hidden" || (!v.listed && Boolean(v.checkedAt));
+/** Kept hidden: checked, open, and not published (rejected ones are separate). */
+const isHidden = (v: AdminVenueRow) => v.status === "active" && !v.listed && Boolean(v.checkedAt);
 
 /** The table's filters. Each is kept in the address (?pub=yes&chk=no), so a filtered view can be bookmarked. */
 const FILTERS: Filter[] = [
@@ -403,10 +411,24 @@ const FILTERS: Filter[] = [
   },
   {
     key: "hid",
-    label: "Hidden",
+    label: "Kept hidden",
     options: [
-      { value: "yes", label: "Hidden", test: isHidden },
-      { value: "no", label: "Not hidden", test: (v) => !isHidden(v) },
+      { value: "yes", label: "Kept hidden", test: isHidden },
+      { value: "no", label: "Not kept hidden", test: (v) => !isHidden(v) },
+    ],
+  },
+  {
+    key: "rej",
+    label: "Rejected",
+    defaultValue: "no",
+    options: [
+      { value: "no", label: "Not rejected", test: (v) => v.status !== "hidden" },
+      { value: "yes", label: "Rejected", test: (v) => v.status === "hidden" },
+      ...Object.entries(REJECT_REASONS).map(([value, label]) => ({
+        value,
+        label,
+        test: (v: AdminVenueRow) => v.status === "hidden" && v.rejectReason === value,
+      })),
     ],
   },
   {
@@ -465,6 +487,7 @@ function activeFilters(params: URLSearchParams): Record<string, string> {
   for (const g of FILTERS) {
     const v = params.get(g.key);
     if (v && g.options.some((o) => o.value === v)) out[g.key] = v;
+    else if (v !== "all" && g.defaultValue && !(g.key in out)) out[g.key] = g.defaultValue;
   }
   return out;
 }
@@ -505,7 +528,10 @@ function VenueTable({
     const p = new URLSearchParams(params);
     p.delete("status"); // older links' single filter, now split into these
     for (const [k, v] of Object.entries(active)) p.set(k, v);
+    // "All" for a filter with a default has to be said out loud.
+    const hasDefault = FILTERS.find((g) => g.key === key)?.defaultValue;
     if (value) p.set(key, value);
+    else if (hasDefault) p.set(key, "all");
     else p.delete(key);
     setParams(p, { replace: true });
   };
@@ -581,7 +607,10 @@ function VenueTable({
   const setKind = (v: AdminVenueRow, kind: string) =>
     run(`${v.slug}:kind`, () => api.adminUpdateVenue(v.slug, { kind }));
 
-  async function bulk(action: "publish" | "keep_hidden" | "unpublish" | "close" | "reopen") {
+  async function bulk(
+    action: "publish" | "keep_hidden" | "unpublish" | "close" | "reopen" | "reject" | "unreject",
+    reason?: RejectReason,
+  ) {
     const slugs = [...selected];
     const words = {
       publish: "Publish",
@@ -589,10 +618,12 @@ function VenueTable({
       unpublish: "Unpublish",
       close: "Mark closed (comes off the site)",
       reopen: "Reopen",
+      reject: `Reject as "${reason ? REJECT_REASONS[reason] : ""}"`,
+      unreject: "Undo reject",
     }[action];
     if (!confirm(`${words}: ${slugs.length} ${slugs.length === 1 ? "pub" : "pubs"}?`)) return;
     await run(`bulk:${action}`, async () => {
-      const { changed } = await api.adminBulkPubs(slugs, action);
+      const { changed } = await api.adminBulkPubs(slugs, action, reason);
       if (action === "publish" && changed < slugs.length) {
         alert(
           `${changed} published. ${slugs.length - changed} skipped: closed, or not a pub/bar/taproom/nightclub (change the type first).`,
@@ -628,6 +659,8 @@ function VenueTable({
               {g.options.map((o) => {
                 const on = active[g.key] === o.value;
                 const count = rows.filter(o.test).length;
+                // Reject reasons nobody has used yet would only be clutter.
+                if (g.key === "rej" && !["yes", "no"].includes(o.value) && !count && !on) return null;
                 return (
                   <button
                     key={o.value}
@@ -644,7 +677,7 @@ function VenueTable({
             </div>
           </div>
         ))}
-        {Object.keys(active).length > 0 && (
+        {Object.entries(active).some(([k, v]) => FILTERS.find((g) => g.key === k)?.defaultValue !== v) && (
           <button type="button" className="text-btn small" onClick={clearFilters}>
             Clear filters
           </button>
@@ -673,6 +706,10 @@ function VenueTable({
             </button>
             <button className="btn btn-small btn-ghost" disabled={busy !== null} onClick={() => bulk("unpublish")}>
               Unpublish
+            </button>
+            <RejectButton disabled={busy !== null} onReject={(reason) => bulk("reject", reason)} />
+            <button className="btn btn-small btn-ghost" disabled={busy !== null} onClick={() => bulk("unreject")}>
+              Undo reject
             </button>
             <button className="btn btn-small btn-danger" disabled={busy !== null} onClick={() => bulk("close")}>
               Mark closed
@@ -763,6 +800,9 @@ function VenueTable({
                   </td>
                   <td>
                     {statusBadge(v)}
+                    {v.status === "hidden" && v.rejectReason && (
+                      <div className="small muted">{REJECT_REASONS[v.rejectReason as RejectReason]}</div>
+                    )}
                     {v.changedSinceChecked && <div className="small warn-text">Changed since checked</div>}
                   </td>
                   <td className="small">
@@ -770,7 +810,15 @@ function VenueTable({
                   </td>
                   <td>
                     <div className="venue-row-actions">
-                      {v.status === "closed" ? (
+                      {v.status === "hidden" ? (
+                        <button
+                          className="btn btn-small btn-ghost"
+                          disabled={working}
+                          onClick={() => run(`${v.slug}:unreject`, () => api.adminReviewVenue(v.slug, "unreject"))}
+                        >
+                          Undo reject
+                        </button>
+                      ) : v.status === "closed" ? (
                         <button
                           className="btn btn-small btn-ghost"
                           disabled={working}
@@ -817,5 +865,28 @@ function VenueTable({
         </table>
       </div>
     </section>
+  );
+}
+
+/** "Reject as…": pick why it's not for Pint Route (members' club, restaurant…). */
+export function RejectButton({ disabled, onReject }: { disabled?: boolean; onReject: (reason: RejectReason) => void }) {
+  return (
+    <select
+      className="select select-small reject-select"
+      value=""
+      disabled={disabled}
+      aria-label="Reject: not for Pint Route"
+      onChange={(e) => {
+        const reason = e.target.value as RejectReason;
+        if (reason) onReject(reason);
+      }}
+    >
+      <option value="">Reject as…</option>
+      {Object.entries(REJECT_REASONS).map(([value, label]) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </select>
   );
 }

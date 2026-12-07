@@ -11,7 +11,7 @@ import type {
   User,
   VenueKind,
 } from "../shared/types";
-import { REPORT_REASONS } from "../shared/types";
+import { REJECT_REASONS, REPORT_REASONS } from "../shared/types";
 import { usernameProblem } from "../shared/username";
 import { formatVenueAddress } from "../shared/venueAddress";
 import { deleteUserData } from "./account";
@@ -251,7 +251,7 @@ export async function adminVenues(
     env.DB.prepare(`SELECT COUNT(*) AS n FROM venues ${sql}`).bind(...binds),
     env.DB.prepare(
       `SELECT slug, name, kind, extra_kinds, address, town, locality, postcode, local_authority, status, verified,
-              admin_locked, google_place_id, source, checked_at, published_at, fsa_changed_at, hygiene_rating,
+              admin_locked, google_place_id, source, checked_at, published_at, fsa_changed_at, hygiene_rating, reject_reason,
               (SELECT o.name FROM operators o WHERE o.id = venues.operator_id) AS operator_name
        FROM venues ${sql} ORDER BY ltrim(replace(lower(name), 'the ', ''), ' ') LIMIT ? OFFSET ?`,
     ).bind(...binds, size + 1, p * size),
@@ -270,6 +270,7 @@ export async function adminVenues(
     fsa_changed_at: string | null;
     hygiene_rating: string | null;
     operator_name: string | null;
+    reject_reason: string | null;
     verified: number | null;
     admin_locked: number;
     google_place_id: string | null;
@@ -307,6 +308,7 @@ export async function adminVenues(
       }),
       operator: v.operator_name,
       hygieneRating: v.hygiene_rating,
+      rejectReason: v.reject_reason,
       changedSinceChecked: Boolean(v.checked_at && v.fsa_changed_at && v.fsa_changed_at > v.checked_at),
     })),
   };
@@ -330,7 +332,7 @@ export async function adminTowns(
 export async function bulkVenues(
   env: Env,
   admin: User,
-  body: { slugs?: unknown; action?: unknown },
+  body: { slugs?: unknown; action?: unknown; reason?: unknown },
 ): Promise<{ changed: number }> {
   const slugs = Array.isArray(body.slugs)
     ? body.slugs.filter((s): s is string => typeof s === "string").slice(0, 200)
@@ -362,6 +364,39 @@ export async function bulkVenues(
     }
     await forgetPlaceLists(null);
     await audit(env, admin, `venue.bulk_${body.action}`, "venue", null, { count: changed, slugs: slugs.slice(0, 20) });
+    return { changed };
+  }
+  // Rejected ("not for Pint Route", with a reason), or back in the running.
+  if (body.action === "reject" || body.action === "unreject") {
+    const reason = (body as { reason?: unknown }).reason;
+    if (body.action === "reject" && (typeof reason !== "string" || !(reason in REJECT_REASONS))) {
+      throw new HttpError(400, "Choose a reason");
+    }
+    const at = now();
+    let changed = 0;
+    for (let i = 0; i < slugs.length; i += 80) {
+      const chunk = slugs.slice(i, i + 80);
+      const marks = chunk.map(() => "?").join(",");
+      const res = await (
+        body.action === "reject"
+          ? env.DB.prepare(
+              `UPDATE venues SET status = 'hidden', reject_reason = ?, published_at = NULL, published_by = NULL,
+               checked_at = ?, checked_by = ?, fsa_gone_at = NULL, admin_locked = 1,
+               edited_fields = ${addEdited(["status"])}, updated_at = ? WHERE slug IN (${marks})`,
+            ).bind(reason, at, admin.id, at, ...chunk)
+          : env.DB.prepare(
+              `UPDATE venues SET status = 'active', reject_reason = NULL, admin_locked = 1,
+               edited_fields = ${addEdited(["status"])}, updated_at = ? WHERE status = 'hidden' AND slug IN (${marks})`,
+            ).bind(at, ...chunk)
+      ).run();
+      changed += res.meta.changes ?? 0;
+    }
+    await forgetPlaceLists(null);
+    await audit(env, admin, `venue.bulk_${body.action}`, "venue", null, {
+      count: changed,
+      ...(body.action === "reject" ? { reason } : {}),
+      slugs: slugs.slice(0, 20),
+    });
     return { changed };
   }
   // Closed for good, or open again (the admin's decision: later FSA updates leave it alone).

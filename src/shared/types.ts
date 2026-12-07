@@ -472,6 +472,8 @@ export interface AdminVenueRow {
   hygieneRating: string | null;
   /** The FSA changed it after it was checked. */
   changedSinceChecked: boolean;
+  /** Set when an admin rejected it (status "hidden"): one of REJECT_REASONS, or null. */
+  rejectReason: string | null;
 }
 
 export interface AdminUserRow {
@@ -585,6 +587,8 @@ export interface VenueAdminInfo {
   } | null;
   /** For a venue with no position: roughly where it should be (other venues in its postcode district). */
   mapCentre: LatLng | null;
+  /** Why it was rejected (status "hidden"), if a reason was given. */
+  rejectReason: string | null;
   checkedAt: string | null;
   checkedBy: string | null;
   /** When it was published (made public); null = not public. */
@@ -612,3 +616,15 @@ export interface ReviewQueue {
   /** Towns with pubs nobody has checked yet. */
   unchecked: { name: string; slug: string; count: number }[];
 }
+
+/** Why a venue was rejected ("not for Pint Route"). Admins only. */
+export const REJECT_REASONS = {
+  members_club: "Members' or social club",
+  restaurant: "Restaurant or café",
+  hotel: "Hotel or B&B (no public bar)",
+  adult: "Adult entertainment",
+  shop: "Shop, off-licence or takeaway",
+  venue: "Events venue, sports or leisure club",
+  other: "Other",
+} as const;
+export type RejectReason = keyof typeof REJECT_REASONS;

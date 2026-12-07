@@ -89,7 +89,7 @@ export async function reviewQueue(env: Env): Promise<ReviewQueue> {
       `SELECT slug, name, town, address, locality, postcode, fsa_name, fsa_address, fsa_town, fsa_locality,
               fsa_postcode, fsa_reviewed, fsa_changed_at, edited_fields, published_at
        FROM venues
-       WHERE ${HELD} AND status != 'closed' AND fsa_name IS NOT NULL
+       WHERE ${HELD} AND status = 'active' AND fsa_name IS NOT NULL
          AND (lower(name) IS NOT lower(fsa_name) OR COALESCE(address, '') != COALESCE(fsa_address, '')
               OR COALESCE(town, '') != COALESCE(fsa_town, '') OR COALESCE(locality, '') != COALESCE(fsa_locality, '')
               OR COALESCE(postcode, '') != COALESCE(fsa_postcode, ''))

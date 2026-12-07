@@ -1,13 +1,21 @@
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import type { AdminVenueRow, LatLng, Operator, VenueDetails, VenueKind } from "../../../shared/types";
+import {
+  REJECT_REASONS,
+  type AdminVenueRow,
+  type LatLng,
+  type Operator,
+  type RejectReason,
+  type VenueDetails,
+  type VenueKind,
+} from "../../../shared/types";
 import { formatVenueAddress } from "../../../shared/venueAddress";
 import { api } from "../../api";
 import { useAuth } from "../../auth";
 import { AdminLayout } from "../../components/AdminLayout";
 import { VenuePhotosAdmin } from "../../components/VenuePhotosAdmin";
 import { hygieneLabel, KIND_LABELS, kindsLabel, OPERATOR_KIND_LABELS } from "../../venues";
-import { DataSources } from "./AdminPubsPage";
+import { DataSources, RejectButton } from "./AdminPubsPage";
 
 type Source = "FSA" | "Google" | "You";
 type TextKey = "name" | "address" | "locality" | "town" | "postcode";
@@ -88,15 +96,18 @@ export function AdminPubPage() {
   const checkedCount = list?.filter((r) => r.checkedAt).length ?? 0;
 
   /** Publish / keep hidden (both mark it checked, then go to the next unchecked pub), or undo. */
-  async function review(action: "publish" | "keep_hidden" | "unpublish" | "uncheck") {
+  async function review(
+    action: "publish" | "keep_hidden" | "unpublish" | "uncheck" | "reject" | "unreject",
+    reason?: RejectReason,
+  ) {
     if (!venue) return;
     setSaving(true);
     setError(null);
     try {
-      const updated = await api.adminReviewVenue(venue.slug, action);
+      const updated = await api.adminReviewVenue(venue.slug, action, reason);
       const checkedAt = updated.admin?.checkedAt ?? null;
       setList((l) => l?.map((r) => (r.slug === venue.slug ? { ...r, checkedAt, listed: updated.listed } : r)) ?? null);
-      if ((action === "publish" || action === "keep_hidden") && nextUnchecked) {
+      if ((action === "publish" || action === "keep_hidden" || action === "reject") && nextUnchecked) {
         navigate(`/admin/pubs/${nextUnchecked.slug}${context}`);
       } else {
         setVenue(updated);
@@ -290,7 +301,10 @@ function Listing({
   saving,
 }: {
   venue: VenueDetails;
-  review: (action: "publish" | "keep_hidden" | "unpublish" | "uncheck") => Promise<void>;
+  review: (
+    action: "publish" | "keep_hidden" | "unpublish" | "uncheck" | "reject" | "unreject",
+    reason?: RejectReason,
+  ) => Promise<void>;
   save: (p: Record<string, unknown>) => Promise<void>;
   saving: boolean;
 }) {
@@ -311,20 +325,27 @@ function Listing({
     <section className={`card stats-card listing-card ${venue.listed ? "is-listed" : ""}`}>
       <div className="section-head">
         <strong>
-          {a.status === "closed"
-            ? "Closed"
-            : venue.listed
-              ? "✓ Published (public)"
-              : a.checkedAt
-                ? "Kept hidden"
-                : "Not published yet"}
+          {a.status === "hidden"
+            ? `Rejected${a.rejectReason ? `: ${REJECT_REASONS[a.rejectReason as RejectReason] ?? a.rejectReason}` : ""}`
+            : a.status === "closed"
+              ? "Closed"
+              : venue.listed
+                ? "✓ Published (public)"
+                : a.checkedAt
+                  ? "Kept hidden"
+                  : "Not published yet"}
         </strong>
         {venue.listed && (
           <button className="btn btn-ghost btn-small" onClick={() => review("unpublish")} disabled={saving}>
             Unpublish
           </button>
         )}
-        {a.status !== "active" && (
+        {a.status === "hidden" && (
+          <button className="btn btn-ghost btn-small" onClick={() => review("unreject")} disabled={saving}>
+            Undo reject
+          </button>
+        )}
+        {a.status === "closed" && (
           <button
             className="btn btn-ghost btn-small"
             onClick={() => save({ hidden: false }).catch(() => undefined)}
@@ -333,6 +354,7 @@ function Listing({
             Reopen
           </button>
         )}
+        {a.status === "active" && <RejectButton disabled={saving} onReject={(reason) => review("reject", reason)} />}
         {a.status === "active" && (
           <button
             className="btn btn-danger btn-small"
