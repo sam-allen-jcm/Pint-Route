@@ -20,6 +20,7 @@ import type {
   VenueDetails,
   VenueMapResult,
   VenueSearchResult,
+  VenuePhoto,
   CrawlSummary,
   CreatedCrawl,
   LatLng,
@@ -234,6 +235,24 @@ export const api = {
   adminUpdateVenue(slug: string, patch: { name?: string; kind?: string; hidden?: boolean }) {
     return request<VenueDetails>(`/api/admin/venues/${slug}`, { method: "PATCH", body: JSON.stringify(patch) });
   },
+  /** Admin: upload one photo (already resized and re-encoded by preparePhoto). */
+  async uploadVenuePhoto(slug: string, photo: { large: Blob; small: Blob; width: number; height: number }) {
+    const form = new FormData();
+    form.append("large", photo.large, "large.jpg");
+    form.append("small", photo.small, "small.jpg");
+    form.append("width", String(photo.width));
+    form.append("height", String(photo.height));
+    const res = await fetch(`/api/admin/venues/${slug}/photos`, { method: "POST", body: form });
+    const data = (await res.json().catch(() => ({}))) as { error?: string; photos?: VenuePhoto[] };
+    if (!res.ok) throw new ApiError(res.status, data.error ?? `Upload failed (${res.status})`);
+    return data.photos ?? [];
+  },
+  deleteVenuePhoto(id: number) {
+    return request<{ photos: VenuePhoto[] }>(`/api/admin/photos/${id}`, { method: "DELETE" }).then((r) => r.photos);
+  },
+  makeCoverPhoto(id: number) {
+    return request<{ photos: VenuePhoto[] }>(`/api/admin/photos/${id}/cover`, { method: "POST" }).then((r) => r.photos);
+  },
   getVenue(slug: string) {
     return request<VenueDetails>(`/api/venues/${slug}`);
   },
@@ -316,9 +335,6 @@ export const api = {
     return request<{ places: Record<string, PlaceDetails> }>(
       `/api/places?ids=${ids.map(encodeURIComponent).join(",")}`,
     ).then((r) => r.places);
-  },
-  photoUrl(name: string, width = 400) {
-    return `/api/places/photo?name=${encodeURIComponent(name)}&w=${width}`;
   },
 
   suggestCities(q: string, countryCode: string, sessionToken: string) {

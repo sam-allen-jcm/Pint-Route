@@ -24,12 +24,11 @@ const ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
 const DETAILS_TTL = 300; // 5 minutes
 // Bump when the details fields change so cached entries without them are refetched.
-const DETAILS_VERSION = 2;
+const DETAILS_VERSION = 3;
 const SEARCH_TTL = 300;
 const ROUTE_TTL = 600;
 // Bumped when the route post-processing changes, so cached routes are recomputed.
 const ROUTE_VERSION = 2;
-const PHOTO_TTL = 1800;
 
 // Google place types that count as somewhere to drink. There is no "taproom"
 // type: taprooms are listed as brewery, brewpub or bar.
@@ -63,7 +62,7 @@ const SEARCH_FIELDS = [
   "places.primaryTypeDisplayName",
 ].join(",");
 
-// Details: adds opening hours and one photo for the stop card.
+// Details: adds opening hours. (No Google photos: we show our own.)
 const DETAILS_FIELDS = [
   "id",
   "displayName",
@@ -78,11 +77,9 @@ const DETAILS_FIELDS = [
   "currentOpeningHours.weekdayDescriptions",
   "currentOpeningHours.periods",
   "regularOpeningHours.periods",
-  "photos",
 ].join(",");
 
 const PLACE_ID_RE = /^[A-Za-z0-9_-]{10,400}$/;
-const PHOTO_NAME_RE = /^places\/[A-Za-z0-9_-]{10,400}\/photos\/[A-Za-z0-9_-]{10,1000}$/;
 
 export function isPlaceId(id: unknown): id is string {
   return typeof id === "string" && PLACE_ID_RE.test(id);
@@ -101,7 +98,6 @@ interface GPlace {
   utcOffsetMinutes?: number;
   currentOpeningHours?: { openNow?: boolean; weekdayDescriptions?: string[]; periods?: HoursPeriod[] };
   regularOpeningHours?: { periods?: HoursPeriod[] };
-  photos?: { name: string; authorAttributions?: { displayName: string; uri?: string }[] }[];
 }
 
 function apiKey(env: Env): string {
@@ -209,7 +205,6 @@ export function getPlace(env: Env, id: string): Promise<PlaceDetails> {
   if (!isPlaceId(id)) throw new HttpError(400, "Invalid place id");
   return cached(`place${DETAILS_VERSION}:${id}`, DETAILS_TTL, async () => {
     const p = await google<GPlace>(env, `${PLACES}/places/${encodeURIComponent(id)}`, DETAILS_FIELDS);
-    const photo = p.photos?.[0];
     return {
       ...toSummary(p),
       googleMapsUri: p.googleMapsUri ?? null,
@@ -220,19 +215,9 @@ export function getPlace(env: Env, id: string): Promise<PlaceDetails> {
         p.regularOpeningHours?.periods || p.currentOpeningHours?.periods
           ? { regular: p.regularOpeningHours?.periods ?? [], current: p.currentOpeningHours?.periods ?? [] }
           : null,
-      photo: photo ? { name: photo.name, attributions: photo.authorAttributions ?? [] } : null,
+      photoUrl: null,
     };
   });
-}
-
-/** Resolves a Places photo to a short-lived googleusercontent URL (no key in it). */
-export async function getPhotoUri(env: Env, name: string, maxWidth: number): Promise<string> {
-  if (!PHOTO_NAME_RE.test(name)) throw new HttpError(400, "Invalid photo name");
-  const w = Math.min(Math.max(Math.round(maxWidth) || 400, 64), 1200);
-  const { photoUri } = await cached(`photo:${name}:${w}`, PHOTO_TTL, () =>
-    google<{ photoUri: string }>(env, `${PLACES}/${name}/media?maxWidthPx=${w}&skipHttpRedirect=true`, "photoUri"),
-  );
-  return photoUri;
 }
 
 const DIRECT_MAX_METERS = 200;

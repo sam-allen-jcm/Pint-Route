@@ -3,6 +3,8 @@ export interface Env {
   /** Secret: server-side key for Places API (New) and Routes API. */
   GOOGLE_PLACES_API_KEY: string;
   ASSETS: Fetcher;
+  /** R2 bucket for our own venue photos (served at /media/*). */
+  PHOTOS?: R2Bucket;
   /** Rate limiters for login/register (wrangler.jsonc "ratelimits"). */
   AUTH_EMAIL_LIMITER?: RateLimit;
   AUTH_IP_LIMITER?: RateLimit;

@@ -2099,10 +2099,35 @@ input[type="time"]::-webkit-date-and-time-value {
   overflow: hidden;
   background: var(--surface-2);
 }
-.venue-photo img {
+.venue-photo > img {
   display: block;
   width: 100%;
-  aspect-ratio: 16 / 9;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.venue-thumbs {
+  display: flex;
+  gap: 6px;
+  padding: 6px;
+  overflow-x: auto;
+}
+.venue-thumbs button {
+  flex: none;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  overflow: hidden;
+  background: none;
+  cursor: pointer;
+}
+.venue-thumbs button.on {
+  border-color: var(--brass);
+}
+.venue-thumbs img {
+  display: block;
+  width: 64px;
+  height: 64px;
   object-fit: cover;
 }
 .venue-photo figcaption {
@@ -2747,4 +2772,50 @@ a.admin-tile:hover {
 }
 .extra-kinds .chip-row {
   gap: 6px 16px;
+}
+.photo-admin {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.photo-admin-title {
+  font-size: 1rem;
+  margin: 0;
+}
+.photo-admin-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 10px;
+}
+.photo-admin-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.photo-admin-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  margin-top: 4px;
+}
+.photo-upload {
+  position: relative;
+  align-self: flex-start;
+  cursor: pointer;
+}
+.photo-upload input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.photo-upload.disabled {
+  opacity: 0.6;
 }

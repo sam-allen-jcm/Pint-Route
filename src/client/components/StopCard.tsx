@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { PlaceDetails, Stop } from "../../shared/types";
 import { formatClock, formatDay, openingsOn, type LocalTime } from "../../shared/hours";
-import { api } from "../api";
 import type { StopTiming } from "../schedule";
 import { formatDate, statusLabel, stripDay, todayIso } from "../format";
 
@@ -62,34 +61,27 @@ export function StopCard({ stop, index, place, canEdit, canNote, onUpdate, timin
           {flag && <div className="flag">⚠ {flag}</div>}
           {timing && !visited && !closed && <ArrivalLine timing={timing} />}
           {!timing && day && !visited && !closed && place && <DayHoursLine day={day} place={place} />}
-          {!(timing && !visited) && !(day && !visited) && place && !closed && (place.openNow !== null || place.todayHours) && (
-            <div className="stop-hours">
-              {place.openNow !== null && (
-                <span className={place.openNow ? "open" : "shut"}>{place.openNow ? "Open now" : "Closed now"}</span>
-              )}
-              {place.todayHours && <span className="muted"> · Today {stripDay(place.todayHours)}</span>}
-            </div>
-          )}
+          {!(timing && !visited) &&
+            !(day && !visited) &&
+            place &&
+            !closed &&
+            (place.openNow !== null || place.todayHours) && (
+              <div className="stop-hours">
+                {place.openNow !== null && (
+                  <span className={place.openNow ? "open" : "shut"}>{place.openNow ? "Open now" : "Closed now"}</span>
+                )}
+                {place.todayHours && <span className="muted"> · Today {stripDay(place.todayHours)}</span>}
+              </div>
+            )}
           {place?.googleMapsUri && (
             <a className="small-link" href={place.googleMapsUri} target="_blank" rel="noreferrer">
               Open in Google Maps ↗
             </a>
           )}
         </div>
-        {place?.photo && (
+        {place?.photoUrl && (
           <figure className="stop-photo">
-            <img src={api.photoUrl(place.photo.name, 240)} alt="" loading="lazy" width={84} height={84} />
-            {place.photo.attributions[0] && (
-              <figcaption>
-                {place.photo.attributions[0].uri ? (
-                  <a href={place.photo.attributions[0].uri} target="_blank" rel="noreferrer">
-                    {place.photo.attributions[0].displayName}
-                  </a>
-                ) : (
-                  place.photo.attributions[0].displayName
-                )}
-              </figcaption>
-            )}
+            <img src={place.photoUrl} alt="" loading="lazy" width={84} height={84} />
           </figure>
         )}
       </div>
@@ -169,10 +161,7 @@ function ArrivalLine({ timing }: { timing: StopTiming }) {
           <span className="open"> · Open{status.closesAt ? ` until ${when(status.closesAt)}` : " 24 hours"}</span>
         )
       ) : (
-        <span className="shut">
-          {" "}
-          · ⚠ Closed then{status.opensAt ? `, opens ${when(status.opensAt)}` : ""}
-        </span>
+        <span className="shut"> · ⚠ Closed then{status.opensAt ? `, opens ${when(status.opensAt)}` : ""}</span>
       )}
     </div>
   );

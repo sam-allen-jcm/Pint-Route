@@ -22,6 +22,7 @@ import { cached, forget } from "./cache";
 import type { Env } from "./env";
 import { getPlace, google } from "./google";
 import { HttpError } from "./http";
+import { venuePhotos } from "./photos";
 import { kindsColumn, nameSimilarity, parseVenue } from "./venueParse";
 
 const FSA_DEFAULT_BASE = "https://api.ratings.food.gov.uk";
@@ -836,8 +837,9 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
             url: `https://ratings.food.gov.uk/business/${v.fsa_id}`,
           }
         : null,
-    place,
+    place: place ? { ...place, photoUrl: null } : null,
     placeId,
+    photos: await venuePhotos(env, v.id),
     publicCrawls: crawls.map((c) => ({ slug: c.slug, name: c.name, author: c.username ?? "Pint Route user" })),
   };
 }

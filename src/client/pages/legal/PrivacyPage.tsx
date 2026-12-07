@@ -263,6 +263,13 @@ export function PrivacyPage() {
         your business is listed under your name), you can ask us to correct or remove them at{" "}
         <LegalEmail email={email} />.
       </p>
+      <p>
+        <strong>Venue photos</strong> are taken by the {service} team and stored with Cloudflare (our hosting provider).
+        We photograph the venue, not the people in it, and avoid photos where anyone can be recognised. Location and
+        camera details are removed from each photo before it's uploaded. If you think you can be recognised in one of
+        our photos, email <LegalEmail email={email} /> and we'll remove it; copies already saved by browsers and
+        Cloudflare's cache expire within a day.
+      </p>
 
       <h2>4. Who we share data with</h2>
       <p>
@@ -278,9 +285,9 @@ export function PrivacyPage() {
           </a>
         </li>
         <li>
-          <strong>Google LLC (Google Maps Platform)</strong>: pub search, pub details, opening hours, photos, walking
-          routes and the map. Searches (and your location, if you tap "near me") are sent to Google. When you view the
-          map or pub photos, your browser connects to Google directly, so Google receives your IP address. If you tap{" "}
+          <strong>Google LLC (Google Maps Platform)</strong>: pub search, pub details, opening hours, walking routes and
+          the map. Searches (and your location, if you tap "near me") are sent to Google. When you view a map, your
+          browser connects to Google directly, so Google receives your IP address. If you tap{" "}
           <strong>Directions</strong>, Google Maps opens with the two places for that walk; anything Google Maps then
           does (such as using your location to guide you) is between you and Google. Google's use of this data is
           governed by the{" "}
@@ -345,6 +352,10 @@ export function PrivacyPage() {
         </li>
         <li>
           <strong>Admin activity log</strong>: 2 years.
+        </li>
+        <li>
+          <strong>Venue photos</strong>: until we replace or remove them, or straight away if someone recognisable in
+          one asks us to.
         </li>
         <li>
           <strong>Suspended accounts</strong>: kept, with their crawls private, until we or the account holder delete

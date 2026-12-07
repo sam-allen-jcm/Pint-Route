@@ -136,15 +136,17 @@ for Workers Builds normally includes it. If you use a custom token, add *Account
 - D1 stores **only Place IDs** plus our own data: crawl name, stop order, visited date and notes,
   and each crawl's country code and **area** (the Place ID of its town/city, or of the country).
   See [`migrations/0001_init.sql`](migrations/0001_init.sql).
-- Names, addresses, opening hours, business status and photos are fetched **live** from
+- Names, addresses, opening hours and business status are fetched **live** from
   Places via the Worker. They're cached only briefly (5 min for details and search, 10 min
-  for routes, 30 min for photo URLs) in isolate memory and the Cloudflare Cache API. They're
+  for routes) in isolate memory and the Cloudflare Cache API. They're
   never written to D1.
 - Every Google request sends a **field mask**. Search asks only for basic fields (id, name,
-  address, location, status, type). Details add opening hours and photo references.
+  address, location, status, type). Details add opening hours.
   Routes asks only for leg distance, duration and polyline.
-- Photos are proxied through `/api/places/photo`, which redirects to Google's short-lived
-  photo URL, so the server key is never exposed. Author attributions are shown with each photo.
+- **Venue photos are our own**, not Google's: admins upload them in the pub editor. The browser
+  resizes each to 1600 px plus a 480 px thumbnail and re-encodes as JPEG (dropping EXIF/GPS);
+  they're stored in the R2 bucket `pint-route-photos` (binding `PHOTOS`) and served at `/media/…`.
+  Create the bucket once: Cloudflare dashboard → R2 → Create bucket → `pint-route-photos`.
 
 ### Where a crawl is
 
@@ -372,7 +374,7 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   "Show my location", and the same type filters. Only the Maps JS load costs Google money.
 - **Pub pages** (`/v/<slug>`): our data plus the FSA hygiene rating, and on first view the venue
   is matched to Google (text search for name + postcode near its location, accepting only a
-  similarly named place within 250 m). Only the Place ID is stored; hours, photo and status are
+  similarly named place within 250 m). Only the Place ID is stored; hours and status are
   fetched live. "Add to a crawl" needs that match.
 - **Write volume:** each imported venue writes several rows (the row, its indexes and the search
   index). The whole UK is roughly 50,000–70,000 venues, which is more than the D1 **free plan's
@@ -413,7 +415,9 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
 | --- | --- | --- |
 | `GET /api/places/search?q=&lat=&lng=&bias=` | – | Text Search (`q`, location-biased by `lat`/`lng`, else by `bias` = `south,west,north,east`; results filtered to drinking spots) or Nearby Search (`lat`/`lng` only: pubs, bars, breweries/taprooms, brewpubs, beer gardens, gastropubs, Irish pubs) |
 | `GET /api/places?ids=a,b,c` | – | Live details for stops |
-| `GET /api/places/photo?name=&w=` | – | Redirect to a place photo |
+| `POST /api/admin/venues/:slug/photos` | admin | Multipart `large`, `small` (JPEGs, no EXIF), `width`, `height`: add a venue photo |
+| `DELETE /api/admin/photos/:id` / `POST /api/admin/photos/:id/cover` | admin | Delete a photo / make it the cover |
+| `GET /media/venues/…` | – | Serves our venue photos from R2 |
 | `GET /api/places/cities?q=&country=GB&session=` | – | Town/city suggestions within a country |
 | `GET /api/places/anywhere?q=&country=&bias=&session=` | – | Any-place suggestions (for meeting points) |
 | `POST /api/auth/register` | – | `{ name, email, password }` → creates account, sets session cookie |

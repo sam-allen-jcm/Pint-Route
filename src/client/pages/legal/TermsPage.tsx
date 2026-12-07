@@ -26,8 +26,13 @@ export function TermsPage() {
         the venues you choose or what happens at them.
       </p>
       <p>
-        Venue information (names, addresses, opening hours, whether a venue is open, photos) comes from Google and other
+        Venue information (names, addresses, opening hours, whether a venue is open) comes from Google and other
         sources, and may be out of date or wrong. Always check with the venue before relying on it.
+      </p>
+      <p>
+        Photos on pub pages are taken by {service} and belong to us (or are used with permission). Please don't copy or
+        reuse them without asking us first. A photo shows a venue at the time it was taken and may not reflect how it
+        looks now.
       </p>
       <p>
         Our pub directory lists venues from the Food Standards Agency's food hygiene rating data, which contains public

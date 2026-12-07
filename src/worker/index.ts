@@ -56,7 +56,7 @@ import {
   resolveReport,
 } from "./admin";
 import type { Env } from "./env";
-import { getPhotoUri, getPlace, isPlaceId, searchPlaces, suggestCities, suggestPlaces, walkingRoute } from "./google";
+import { getPlace, isPlaceId, searchPlaces, suggestCities, suggestPlaces, walkingRoute } from "./google";
 import { HttpError, json, readJson } from "./http";
 import { getStats, isAdmin, requireAdmin } from "./stats";
 import { getGoogleQuotas } from "./googleCloud";
@@ -81,6 +81,7 @@ import {
   venuesInBounds,
 } from "./venues";
 import { crawlPage } from "./sharePreview";
+import { coversForPlaces, deletePhoto, makeCover, servePhoto, uploadPhoto } from "./photos";
 import { CLIENT_EVENTS, recordUsage } from "./usage";
 
 const SLUG = "([a-z0-9]{6,32})";
@@ -151,15 +152,18 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
       places: await suggestPlaces(env, q, country, parseBounds(url.searchParams.get("bias")), sessionToken),
     });
   }
-  if (path === "/api/places/photo" && method === "GET") {
-    const uri = await getPhotoUri(env, url.searchParams.get("name") ?? "", Number(url.searchParams.get("w") ?? 400));
-    return new Response(null, { status: 302, headers: { Location: uri, "Cache-Control": "private, max-age=600" } });
-  }
   if (path === "/api/places" && method === "GET") {
     const ids = (url.searchParams.get("ids") ?? "").split(",").filter(Boolean);
     if (ids.length > MAX_STOPS || !ids.every(isPlaceId)) throw new HttpError(400, "Invalid ids");
-    const results = await Promise.allSettled(ids.map((id) => getPlace(env, id)));
-    const places = Object.fromEntries(results.flatMap((r, i) => (r.status === "fulfilled" ? [[ids[i], r.value]] : [])));
+    const [results, covers] = await Promise.all([
+      Promise.allSettled(ids.map((id) => getPlace(env, id))),
+      coversForPlaces(env, ids),
+    ]);
+    const places = Object.fromEntries(
+      results.flatMap((r, i) =>
+        r.status === "fulfilled" ? [[ids[i], { ...r.value, photoUrl: covers.get(ids[i]) ?? null }]] : [],
+      ),
+    );
     return json({ places }, { headers: { "Cache-Control": "private, max-age=120" } });
   }
 
@@ -283,6 +287,26 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
     return json(await getVenue(env, slug, true));
   }
   // ---- Admin: Google decides what's a pub ----
+  if ((m = path.match(/^\/api\/admin\/venues\/([a-z0-9-]{1,100})\/photos$/)) && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    const photos = await uploadPhoto(request, env, admin, m[1]);
+    await audit(env, admin, "venue.photo_add", "venue", m[1]);
+    return json({ photos }, { status: 201 });
+  }
+  if ((m = path.match(/^\/api\/admin\/photos\/(\d{1,12})(\/cover)?$/))) {
+    const admin = await requireAdmin(request, env);
+    const id = Number(m[1]);
+    if (method === "DELETE" && !m[2]) {
+      const r = await deletePhoto(env, id);
+      await audit(env, admin, "venue.photo_delete", "venue_id", r.venueId, { photo: id });
+      return json({ photos: r.photos });
+    }
+    if (method === "POST" && m[2]) {
+      const r = await makeCover(env, id);
+      await audit(env, admin, "venue.photo_cover", "venue_id", r.venueId, { photo: id });
+      return json({ photos: r.photos });
+    }
+  }
   if (path === "/api/admin/venues/discover/plan" && method === "GET") {
     await requireAdmin(request, env);
     return json(await discoveryPlan(env, Number(url.searchParams.get("authorityId"))));
@@ -510,6 +534,14 @@ export default {
     // Shared crawl links: put the crawl's name into the link preview tags.
     const crawlPath = url.pathname.match(/^\/c\/([a-z0-9]{6,32})\/?$/);
     if (crawlPath && request.method === "GET") return crawlPage(request, env, crawlPath[1]);
+    // Our venue photos, from R2.
+    if (url.pathname.startsWith("/media/") && (request.method === "GET" || request.method === "HEAD")) {
+      try {
+        return await servePhoto(request, env, url.pathname.slice("/media/".length));
+      } catch {
+        return new Response("Not found", { status: 404 });
+      }
+    }
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {
       return await handleApi(request, env, ctx, url);

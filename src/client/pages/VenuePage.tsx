@@ -8,6 +8,7 @@ import { SiteFooter } from "../components/SiteFooter";
 import { TopNav } from "../components/TopNav";
 import { VenueAdminPanel } from "../components/VenueAdminPanel";
 import { VenueMap } from "../components/VenueMap";
+import { VenueGallery } from "../components/VenueGallery";
 import { statusLabel } from "../format";
 import { areaSlug, hygieneLabel, kindsLabel } from "../venues";
 import { NotFound } from "./NotFound";
@@ -19,7 +20,7 @@ function formatDate(iso: string): string {
     : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-/** A pub's profile: our directory data, plus live hours and photos from Google. */
+/** A pub's profile: our directory data and photos, plus live hours from Google. */
 export function VenuePage() {
   const { slug = "" } = useParams();
   const { user, isAdmin } = useAuth();
@@ -81,24 +82,7 @@ export function VenuePage() {
     <main className="page narrow venue-page">
       <TopNav brand />
 
-      {place?.photo && (
-        <figure className="venue-photo">
-          <img src={api.photoUrl(place.photo.name, 900)} alt={`Photo of ${venue.name}`} loading="lazy" />
-          {place.photo.attributions[0] && (
-            <figcaption>
-              Photo:{" "}
-              {place.photo.attributions[0].uri ? (
-                <a href={place.photo.attributions[0].uri} target="_blank" rel="noreferrer">
-                  {place.photo.attributions[0].displayName}
-                </a>
-              ) : (
-                place.photo.attributions[0].displayName
-              )}{" "}
-              · Google
-            </figcaption>
-          )}
-        </figure>
-      )}
+      {venue.photos.length > 0 && <VenueGallery photos={venue.photos} name={venue.name} />}
 
       <header className="venue-head">
         <p className="breadcrumbs small">
@@ -144,8 +128,8 @@ export function VenuePage() {
       </div>
       {!venue.placeId && (
         <p className="muted small">
-          We haven't matched this venue to Google Maps yet, so its opening hours and photos aren't shown and it can't be
-          added to a crawl. Try searching for it by name when adding pubs to a crawl.
+          We haven't matched this venue to Google Maps yet, so its opening hours aren't shown and it can't be added to a
+          crawl. Try searching for it by name when adding pubs to a crawl.
         </p>
       )}
 
@@ -243,7 +227,7 @@ export function VenuePage() {
         >
           Open Government Licence v3.0
         </a>
-        .{place && " Opening hours, photo and status from Google Maps."} Details can change, so check with the venue.
+        .{place && " Opening hours and status from Google Maps."} Details can change, so check with the venue.
       </p>
 
       {adding && venue.placeId && (

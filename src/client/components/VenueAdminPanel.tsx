@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import type { VenueDetails, VenueKind } from "../../shared/types";
 import { api } from "../api";
+import { VenuePhotosAdmin } from "./VenuePhotosAdmin";
 import { KIND_LABELS } from "../venues";
 
 const EXTRA_KINDS: VenueKind[] = ["pub", "bar", "taproom", "nightclub"];
@@ -136,6 +137,7 @@ export function VenueAdminPanel({ venue, onSaved }: { venue: VenueDetails; onSav
         </div>
         {message && <p className="small">{message}</p>}
       </form>
+      <VenuePhotosAdmin slug={venue.slug} photos={venue.photos} onChange={(photos) => onSaved({ ...venue, photos })} />
     </section>
   );
 }

@@ -20,8 +20,16 @@
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // /c/* too, so shared crawl links get the crawl's name in their link preview.
-    "run_worker_first": ["/api/*", "/c/*"]
+    "run_worker_first": ["/api/*", "/c/*", "/media/*"]
   },
+
+  // Our own venue photos (uploaded by admins), served by the Worker at /media/*.
+  "r2_buckets": [
+    {
+      "binding": "PHOTOS",
+      "bucket_name": "pint-route-photos"
+    }
+  ],
 
   "d1_databases": [
     {

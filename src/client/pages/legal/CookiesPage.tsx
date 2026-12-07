@@ -83,8 +83,8 @@ export function CookiesPage() {
       <h2>Third-party services</h2>
       <ul>
         <li>
-          <strong>Google Maps</strong>: when you view the map or pub photos, your browser loads them from Google. Google
-          may use cookies or similar technologies under its own policies. See{" "}
+          <strong>Google Maps</strong>: when you view a map, your browser loads it from Google. Google may use cookies
+          or similar technologies under its own policies. See{" "}
           <a href="https://policies.google.com/technologies/cookies" target="_blank" rel="noreferrer">
             how Google uses cookies
           </a>

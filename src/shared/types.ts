@@ -23,12 +23,6 @@ export interface PlaceSummary {
   typeLabel: string | null;
 }
 
-export interface PhotoRef {
-  /** Places photo resource name, e.g. places/XXX/photos/YYY */
-  name: string;
-  attributions: { displayName: string; uri?: string }[];
-}
-
 /** Live place details, fetched from Places with short-lived caching only. */
 export interface PlaceDetails extends PlaceSummary {
   googleMapsUri: string | null;
@@ -38,7 +32,17 @@ export interface PlaceDetails extends PlaceSummary {
   weekdayHours: string[];
   /** Structured opening hours, to check a future arrival time. */
   hours: OpeningHours | null;
-  photo: PhotoRef | null;
+  /** Our own cover photo (thumbnail URL) when the place is a venue we've photographed. Never Google's. */
+  photoUrl: string | null;
+}
+
+/** One of our own venue photos (served from R2 at /media/…). */
+export interface VenuePhoto {
+  id: number;
+  url: string;
+  thumb: string;
+  width: number;
+  height: number;
 }
 
 export interface Bounds {
@@ -287,7 +291,9 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   localAuthority: string | null;
   /** Food hygiene rating from the Food Standards Agency (Open Government Licence). */
   hygiene: { rating: string; date: string | null; url: string } | null;
-  /** Live from Google (hours, photo, phone…), when the venue is matched to a Google place. */
+  /** Our own photos, cover first. */
+  photos: VenuePhoto[];
+  /** Live from Google (hours, status), when the venue is matched to a Google place. */
   place: PlaceDetails | null;
   /** For the "More pubs in <town>" link. */
   townSlug: string | null;
