@@ -49,6 +49,13 @@ export function TermsPage() {
         be wrong. A listing doesn't mean the venue endorses {service}, or that we endorse it. If a listing is wrong,
         tell us at <LegalEmail email={email} />.
       </p>
+      <p>
+        The food hygiene rating images on pub pages are the Food Standards Agency's official images, shown unaltered
+        and owned by the FSA. Showing them doesn't mean the FSA endorses {service} or any venue. A rating reflects the
+        standards the local council found on the day of inspection. We refresh ratings from the FSA's data about once a
+        month, so the rating we show may not be the latest: each pub page says when we last checked and links to the
+        current rating on the FSA's site.
+      </p>
 
       <h2>3. Drink responsibly and stay safe</h2>
       <ul>

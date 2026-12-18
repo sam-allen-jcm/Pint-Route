@@ -107,6 +107,12 @@ fetched live, with short-lived caching only. Google places and Google route poly
 on a Google map: `usesOwnMap` (`src/shared/crawlMap.ts`) decides per crawl, and `OpenCrawlMap` never draws a
 route whose `source` is `"google"`.
 
+**Food hygiene badges:** pub pages show the FSA's official rating images from `public/hygiene` (their
+open-data image pack, `FSA-README.txt` there; `hygieneBadge()` in `src/client/venues.ts` picks one: FHIS for
+Scotland, bilingual for Wales). FSA rules: never alter the images, show only the current rating, don't imply FSA
+endorsement, and show when the data was last updated (the page shows the inspection date and `seen_at`, and
+links to the live rating). The Terms (section 2) say this too.
+
 **Anti-spam:** creating a crawl needs an account; share links and previews only work once the
 owner has verified their email (`assertVisible` in `src/worker/crawls.ts`); web links are rejected
 in crawl names, notes and display names (`src/shared/content.ts`); rate limits cover login,

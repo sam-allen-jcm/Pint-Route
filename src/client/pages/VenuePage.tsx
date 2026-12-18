@@ -9,7 +9,7 @@ import { TopNav } from "../components/TopNav";
 
 import { VenueGallery } from "../components/VenueGallery";
 import { VenueReportButton } from "../components/ReportSheet";
-import { areaSlug, hygieneLabel, kindsLabel, operatorLine } from "../venues";
+import { areaSlug, hygieneBadge, hygieneLabel, kindsLabel, operatorLine } from "../venues";
 import { formatVenueAddress } from "../../shared/venueAddress";
 import { NotFound } from "./NotFound";
 
@@ -200,12 +200,29 @@ export function VenuePage() {
       {venue.hygiene && (
         <section className="card venue-card">
           <h2 className="section-title">Food hygiene rating</h2>
-          <p>
-            <strong>{hygieneLabel(venue.hygiene.rating)}</strong>
-            {venue.hygiene.date && <span className="muted"> · inspected {formatDate(venue.hygiene.date)}</span>}
+          {hygieneBadge(venue.hygiene.rating, venue.region) ? (
+            <a className="hygiene-badge" href={venue.hygiene.url} target="_blank" rel="noreferrer">
+              <img
+                src={hygieneBadge(venue.hygiene.rating, venue.region)!}
+                alt={`Food hygiene rating: ${hygieneLabel(venue.hygiene.rating)}`}
+              />
+            </a>
+          ) : (
+            <p>
+              <strong>{hygieneLabel(venue.hygiene.rating)}</strong>
+            </p>
+          )}
+          <p className="muted small hygiene-dates">
+            {venue.hygiene.date && (
+              <>
+                Inspected {formatDate(venue.hygiene.date.slice(0, 10))}. The rating reflects the standards found on the
+                day of inspection.
+              </>
+            )}
+            {venue.hygiene.checked && <> Last checked with the Food Standards Agency {formatDate(venue.hygiene.checked.slice(0, 10))}.</>}
           </p>
           <a className="small-link" href={venue.hygiene.url} target="_blank" rel="noreferrer">
-            See the full rating on the Food Standards Agency site ↗
+            See the current rating on the Food Standards Agency site ↗
           </a>
         </section>
       )}
