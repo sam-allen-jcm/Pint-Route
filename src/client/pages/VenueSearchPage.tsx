@@ -140,8 +140,8 @@ function FindPub() {
       </section>
 
       <p className="attribution venue-sources">
-        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0, checked against Google
-        Maps.
+        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0, and Overture Maps
+        Foundation open data (CDLA Permissive 2.0), checked against Google Maps.
       </p>
       <SiteFooter />
     </main>
@@ -331,8 +331,8 @@ function TownPubs({ area }: { area: string }) {
       )}
 
       <p className="attribution venue-sources">
-        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0, checked against Google
-        Maps.
+        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0, and Overture Maps
+        Foundation open data (CDLA Permissive 2.0), checked against Google Maps.
       </p>
       <SiteFooter />
     </main>

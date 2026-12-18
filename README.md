@@ -256,7 +256,7 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   (open reports, Google finds, areas not yet Google-checked), newest users and crawls, recent admin actions.
 - **Pubs** (`/admin/pubs`): every venue with search and filters (status, type, council area), bulk
   approve/hide, inline editing (same panel as the pub page) and **add a pub by hand**.
-- **Imports** (`/admin/imports`, was `/admin/venues`): FSA import and Google check per council area.
+- **Imports** (`/admin/imports`, was `/admin/venues`): FSA import, Overture and Google check per council area.
 - **Users** (`/admin/users`): search, then rename username, confirm email, log out everywhere, suspend,
   make/remove admin, delete. Suspending logs them out, blocks login and unpublishes their crawls.
 - **Crawls & reports** (`/admin/crawls`): reports from the Report form (dismiss / unpublish / delete),
@@ -356,6 +356,19 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
      no FSA record go to `google_candidates` for an admin to add (typing the name and postcode;
      its map position comes from our other venues at that postcode). Only Place IDs are kept
      from Google, plus candidate coordinates for under 30 days.
+  3. **Overture** (`src/worker/overture.ts`): adds the pubs and bars the FSA doesn't list at all
+     (e.g. pubs that serve no food) from **Overture Maps Places**, free open data we may store
+     (CDLA Permissive 2.0 / Apache 2.0 / CC0). A monthly GitHub Action
+     (`.github/workflows/overture.yml` → `scripts/overture/extract.py`, ~1 minute) writes the UK's
+     ~95,000 drinking places to `public/data/overture/` as half-degree tiles and commits them to
+     `main` (which redeploys); the Worker reads them through `ASSETS` and `/data/*` is 404 to the
+     public. Per area: places are matched to our venues (name/distance/postcode, the pub name in an
+     FSA "… PH" address, or same postcode and street number), the rest are looked up in all FSA
+     categories (strict name match) and added from the FSA's data if found, otherwise from
+     Overture's (`source = 'overture'`). All are hidden until published. Run it before the Google
+     check so Google confirms and links the new ones. Areas that have had a pass get one again
+     with each automatic monthly re-import. To run the extract by hand: GitHub → Actions →
+     "Overture pubs extract" → Run workflow (or `pip install pyarrow && python scripts/overture/extract.py`).
   - **Only `verified = 1` venues are public**, so a town appears once its area is imported and
     checked. Admins can approve or hide any venue and edit its details.
 - **Parsing** (`src/worker/venueParse.ts`, tested by `npm test`): names are tidied ("THE KINGS

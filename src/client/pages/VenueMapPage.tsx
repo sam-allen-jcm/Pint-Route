@@ -63,8 +63,8 @@ export function VenueMapPage() {
         <PubMap kind={kind} fitTo={areaBounds} />
       </div>
       <p className="attribution">
-        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0. Map © OpenStreetMap
-        contributors, via OpenFreeMap.
+        Venue listings from the Food Standards Agency, under the Open Government Licence v3.0, and Overture Maps
+        Foundation open data (CDLA Permissive 2.0). Map © OpenStreetMap contributors, via OpenFreeMap.
       </p>
     </main>
   );

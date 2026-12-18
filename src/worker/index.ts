@@ -87,6 +87,7 @@ import {
 } from "./venues";
 import { crawlPage } from "./sharePreview";
 import { matchCandidates } from "./venueMatch";
+import { addOvertureFinds, overtureMeta, scanOverture } from "./overture";
 import {
   createVenueReport,
   listMergeCandidates,
@@ -422,6 +423,31 @@ async function handleApi(request: Request, env: Env, ctx: ExecutionContext, url:
       await audit(env, admin, "area.fsa_match", "area", authorityId, { added: r.added, linked: r.linked });
     return json(r);
   }
+  if (path === "/api/admin/venues/overture" && method === "GET") {
+    await requireAdmin(request, env);
+    const meta = await overtureMeta(env);
+    return json({ release: meta?.release ?? null, places: meta?.places ?? 0 });
+  }
+  if (path === "/api/admin/venues/overture/scan" && method === "POST") {
+    await requireAdmin(request, env);
+    const authorityId = Number((await readJson(request)).authorityId);
+    if (!Number.isInteger(authorityId) || authorityId <= 0) throw new HttpError(400, "Invalid council area");
+    return json(await scanOverture(env, authorityId));
+  }
+  if (path === "/api/admin/venues/overture/add" && method === "POST") {
+    const admin = await requireAdmin(request, env);
+    const body = await readJson(request);
+    const authorityId = Number(body.authorityId);
+    if (!Number.isInteger(authorityId) || authorityId <= 0) throw new HttpError(400, "Invalid council area");
+    const r = await addOvertureFinds(env, authorityId, typeof body.release === "string" ? body.release : undefined);
+    if (r.fromFsa || r.fromOverture || r.linked)
+      await audit(env, admin, "area.overture", "area", authorityId, {
+        fromFsa: r.fromFsa,
+        fromOverture: r.fromOverture,
+        linked: r.linked,
+      });
+    return json(r);
+  }
   if (path === "/api/admin/venues/candidates" && method === "GET") {
     await requireAdmin(request, env);
     return json({ candidates: await listCandidates(env, Number(url.searchParams.get("authorityId"))) });
@@ -645,6 +671,8 @@ export default {
         return new Response("Not found", { status: 404 });
       }
     }
+    // The Overture extract (public/data/overture) is for the Worker only (it lists unchecked places).
+    if (url.pathname.startsWith("/data/")) return new Response("Not found", { status: 404 });
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
     try {
       return await handleApi(request, env, ctx, url);

@@ -1,0 +1,36 @@
+# Monthly: refresh the UK pubs and bars extract from Overture Maps (public/data/overture).
+# Overture publishes a new release around the middle of each month. Committing the new files to main
+# redeploys the site (Cloudflare Workers Builds); the hourly upkeep then uses them for each area's
+# monthly refresh. Free: about a minute of GitHub Actions time.
+name: Overture pubs extract
+
+on:
+  schedule:
+    - cron: "0 6 25 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyarrow
+      - run: python scripts/overture/extract.py --out public/data/overture
+      - name: Commit if changed
+        run: |
+          git add public/data/overture
+          if git diff --cached --quiet; then
+            echo "No changes"
+            exit 0
+          fi
+          release=$(python -c "import json;print(json.load(open('public/data/overture/meta.json'))['release'])")
+          git -c user.name="github-actions[bot]" -c user.email="41898209+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Overture pubs extract: release $release"
+          git push

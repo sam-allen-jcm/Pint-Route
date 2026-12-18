@@ -151,7 +151,7 @@ export function councilAsTown(authority: string | null): string | null {
 export async function listAuthorities(env: Env): Promise<FsaAuthority[]> {
   const records = await fsaAuthorityRecords(env);
   const { results } = await env.DB.prepare(
-    `SELECT authority_id, venue_count, imported_at, discovered_at,
+    `SELECT authority_id, venue_count, imported_at, discovered_at, overture_at,
             (SELECT COUNT(*) FROM google_candidates g WHERE g.authority_id = fsa_imports.authority_id AND g.dismissed = 0) AS candidates
      FROM fsa_imports`,
   ).all<{
@@ -159,6 +159,7 @@ export async function listAuthorities(env: Env): Promise<FsaAuthority[]> {
     venue_count: number;
     imported_at: string;
     discovered_at: string | null;
+    overture_at: string | null;
     candidates: number;
   }>();
   const done = new Map(results.map((r) => [r.authority_id, r]));
@@ -171,6 +172,7 @@ export async function listAuthorities(env: Env): Promise<FsaAuthority[]> {
       venueCount: done.get(a.LocalAuthorityId)?.venue_count ?? 0,
       discoveredAt: done.get(a.LocalAuthorityId)?.discovered_at ?? null,
       candidates: done.get(a.LocalAuthorityId)?.candidates ?? 0,
+      overtureAt: done.get(a.LocalAuthorityId)?.overture_at ?? null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -1262,6 +1264,9 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
       !["club", "other"].includes(v.kind),
     adminLocked: v.admin_locked === 1,
     localAuthority: v.local_authority,
+    dataSource: ((s) => (s === "overture" ? "overture" : s === "admin" ? "admin" : "fsa"))(
+      (v as VenueRow & { source?: string }).source,
+    ),
     hygiene:
       v.fsa_id && v.hygiene_rating
         ? {

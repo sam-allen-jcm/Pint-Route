@@ -258,6 +258,16 @@ function tokens(s: string): Set<string> {
       .filter((w) => w && !FILLER.has(w)),
   );
 }
+/** Like nameSimilarity, but out of the longer name's words: "Market Convenience Store" is not "Market House". */
+export function nameOverlap(a: string, b: string): number {
+  const x = tokens(a);
+  const y = tokens(b);
+  if (!x.size || !y.size) return a.trim().toLowerCase() === b.trim().toLowerCase() ? 1 : 0;
+  let common = 0;
+  x.forEach((w) => y.has(w) && common++);
+  return common / Math.max(x.size, y.size);
+}
+
 export function nameSimilarity(a: string, b: string): number {
   const x = tokens(a);
   const y = tokens(b);
@@ -419,4 +429,10 @@ export function googleKind(primaryType: string | undefined, types: string[] = []
   if (has(BAR_TYPES)) return "bar";
   if (has(NIGHTCLUB_TYPES)) return "nightclub";
   return null;
+}
+
+/** "Eldon Arms PH 19 Eldon Terrace" → "Eldon Arms" (councils often put the pub's name before "PH"). */
+export function pubNameInAddress(address: string): string | null {
+  const m = address.match(/^\s*(?:the\s+)?(.+?)\s+(?:p\.?h\.?|public house)\b/i);
+  return m && /[a-z]/i.test(m[1]) ? m[1].trim() : null;
 }

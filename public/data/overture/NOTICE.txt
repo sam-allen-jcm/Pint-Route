@@ -1,0 +1,10 @@
+Pub, bar, taproom and nightclub places in this folder are extracted from Overture Maps Foundation's
+Places dataset (https://overturemaps.org), by scripts/overture/extract.py.
+
+Licences of the underlying sources (each place lists its own in Overture's data):
+- Community Data License Agreement – Permissive 2.0 (https://cdla.dev/permissive-2-0/):
+  Meta, Microsoft, BrightQuery, Uberall, PinMeTo and others
+- Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0): Foursquare Open Source Places
+- CC0 1.0: All The Places
+
+This folder is read by the Pint Route Worker only (the public gets 404 for /data/*).

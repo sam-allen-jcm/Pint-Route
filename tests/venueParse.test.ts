@@ -1,7 +1,7 @@
 // Run with: npm test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { googleKind, guessKind, parseVenue, tidyName } from "../src/worker/venueParse.ts";
+import { googleKind, guessKind, nameOverlap, parseVenue, pubNameInAddress, tidyName } from "../src/worker/venueParse.ts";
 
 const councils = new Set(["west berkshire", "reading", "wokingham", "basingstoke and deane", "vale of white horse"]);
 const parse = (businessName: string, lines: string[], authority = "West Berkshire") =>
@@ -149,4 +149,15 @@ test("googleExtraKinds: a plain 'bar' tag doesn't make every pub a bar", async (
   assert.deepEqual(googleExtraKinds("taproom", ["brewery", "pub", "bar"]), ["pub"]);
   assert.equal(kindsColumn(["bar", "nightclub"]), ",bar,nightclub,");
   assert.equal(kindsColumn([]), null);
+});
+
+test("nameOverlap needs most of the longer name", () => {
+  assert.equal(nameOverlap("The Eldon Arms", "Eldon Arms"), 1);
+  assert.ok(nameOverlap("Market Convenience Store", "Market House") < 0.6);
+});
+
+test("pubNameInAddress reads the pub's name before PH", () => {
+  assert.equal(pubNameInAddress("Eldon Arms Ph 19 Eldon Terrace"), "Eldon Arms");
+  assert.equal(pubNameInAddress("THE SPORTSMAN PH 201 SHINFIELD ROAD"), "SPORTSMAN");
+  assert.equal(pubNameInAddress("19 Eldon Terrace"), null);
 });

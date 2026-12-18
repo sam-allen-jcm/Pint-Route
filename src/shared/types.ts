@@ -346,6 +346,8 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   address: string;
   outcode: string | null;
   localAuthority: string | null;
+  /** Where its name and address come from, for the credit line: the FSA, Overture Maps, or typed by our team. */
+  dataSource: "fsa" | "overture" | "admin";
   /** Food hygiene rating from the Food Standards Agency (Open Government Licence). */
   hygiene: { rating: string; date: string | null; url: string } | null;
   /** Our own photos, cover first. */
@@ -404,6 +406,8 @@ export interface FsaAuthority {
   discoveredAt: string | null;
   /** Google finds with no FSA record, waiting for an admin. */
   candidates: number;
+  /** When pubs and bars from Overture Maps were last added (null: never). */
+  overtureAt: string | null;
 }
 
 export interface DiscoveryBox {

@@ -19,8 +19,9 @@
     // Lets the Worker fetch the app's own files (env.ASSETS), e.g. index.html for /c/<slug>.
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
+    // /data/* is the Overture extract, read by the Worker only (it answers 404 to the public).
     // /c/* too, so shared crawl links get the crawl's name in their link preview.
-    "run_worker_first": ["/api/*", "/c/*", "/media/*"]
+    "run_worker_first": ["/api/*", "/c/*", "/media/*", "/data/*"]
   },
 
   // Hourly upkeep: re-imports one council area whose FSA data is over 30 days old (src/worker/venueUpkeep.ts).

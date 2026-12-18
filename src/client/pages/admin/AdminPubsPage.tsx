@@ -218,6 +218,14 @@ export function DataSources() {
           when someone asks.
         </li>
         <li>
+          <span className="src-tag src-overture">Overture</span> <strong>Overture Maps</strong>: free open data on
+          places (from Meta, Microsoft, Foursquare and others), used for pubs and bars the FSA doesn't list. It adds them
+          hidden when you press <strong>Overture</strong> for an area in Imports (and again with each automatic monthly
+          update once you have). They're messier than the FSA's: check the name and address before publishing. Pubs
+          from Overture you haven't checked follow its updates; once you've checked or published one, it never changes
+          by itself.
+        </li>
+        <li>
           <span className="src-tag src-you">You</span> <strong>Your edits</strong>: anything you change here, plus the
           owner, previous names and photos. Nothing automatic changes these.
         </li>
@@ -465,6 +473,7 @@ const FILTERS: Filter[] = [
       { value: "edited", label: "Edited by you", test: (v) => v.adminLocked },
       { value: "nolink", label: "No Google link", test: (v) => !v.googleLinked },
       { value: "matched", label: "Added by matching", test: (v) => v.source === "fsa_match" },
+      { value: "overture", label: "From Overture (not in FSA)", test: (v) => v.source === "overture" },
     ],
   },
 ];

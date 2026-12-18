@@ -7,7 +7,7 @@ import type { Env } from "./env";
 import { getPlace } from "./google";
 import { isEdited } from "./venueFields";
 import { HELD } from "./venueReview";
-import { nameSimilarity } from "./venueParse";
+import { nameOverlap, nameSimilarity, pubNameInAddress } from "./venueParse";
 import {
   type FsaEstablishment,
   forgetPlaceLists,
@@ -96,26 +96,11 @@ async function matchOne(
   const pc = place.address.match(POSTCODE_IN_TEXT);
   const googlePostcode = pc ? normalisePostcode(`${pc[1]}${pc[2]}`).postcode : null;
 
-  const data = await fsa<{ establishments?: FsaEstablishment[] }>(
-    env,
-    `/Establishments?latitude=${where.lat}&longitude=${where.lng}&maxDistanceLimit=${SEARCH_MILES}&pageSize=40&sortOptionKey=distance`,
-  );
-  const best = (data.establishments ?? [])
-    .filter((e) => e.FHRSID && e.BusinessName?.trim())
-    .map((e) => {
-      const v = fsaRecordToVenue(e, area?.name ?? null, councilNames);
-      const sim = Math.max(nameSimilarity(v.name, place.name), nameSimilarity(e.BusinessName, place.name));
-      const dist = v.lat !== null && v.lng !== null ? metres(where, { lat: v.lat, lng: v.lng }) : Infinity;
-      const samePostcode = Boolean(googlePostcode && v.postcode === googlePostcode);
-      const ok = (samePostcode && sim >= 0.34) || (dist <= 200 && sim >= 0.5) || (dist <= 40 && sim >= 0.34);
-      return { v, ok, score: sim * 2 + (samePostcode ? 1 : 0) - dist / 1000 };
-    })
-    .filter((x) => x.ok)
-    .sort((a, b) => b.score - a.score)[0];
+  const best = await findFsaNear(env, { name: place.name, where, postcode: googlePostcode }, area, councilNames);
   if (!best) return "none";
 
   const now = new Date().toISOString();
-  const v = best.v;
+  const v = best;
   const existing = await env.DB.prepare("SELECT id FROM venues WHERE fsa_id = ?").bind(v.fsaId).first<{ id: number }>();
   if (existing) {
     // Already ours (e.g. an FSA pub record Google's name didn't match): link and list it.
@@ -181,6 +166,52 @@ async function matchOne(
     env.DB.prepare("DELETE FROM google_candidates WHERE place_id = ?").bind(find.place_id),
   ]);
   return COMPANY_NAME.test(v.name) ? "added-check-name" : "added";
+}
+
+export type FsaVenue = ReturnType<typeof fsaRecordToVenue>;
+
+/**
+ * The FSA record (any category) about 160 m around `where` whose name best matches, or null.
+ * Used for Google finds and Overture finds with no FSA pub record.
+ */
+export async function findFsaNear(
+  env: Env,
+  find: { name: string; where: { lat: number; lng: number }; postcode: string | null },
+  area: { name: string; region: string | null } | null,
+  councilNames: Set<string>,
+  /** Overture's names are messier than Google's: ask for a closer name match. */
+  strict = false,
+): Promise<FsaVenue | null> {
+  const data = await fsa<{ establishments?: FsaEstablishment[] }>(
+    env,
+    `/Establishments?latitude=${find.where.lat}&longitude=${find.where.lng}&maxDistanceLimit=${SEARCH_MILES}&pageSize=40&sortOptionKey=distance`,
+  );
+  const best = (data.establishments ?? [])
+    .filter((e) => e.FHRSID && e.BusinessName?.trim())
+    .map((e) => {
+      const v = fsaRecordToVenue(e, area?.name ?? null, councilNames);
+      // "Sip and Spin", "Eldon Arms PH 19 Eldon Terrace": the pub's own name is in the address.
+      const pub = pubNameInAddress(e.AddressLine1 ?? "");
+      const sim = Math.max(
+        nameSimilarity(v.name, find.name),
+        nameSimilarity(e.BusinessName, find.name),
+        pub ? nameSimilarity(pub, find.name) : 0,
+      );
+      const dist = v.lat !== null && v.lng !== null ? metres(find.where, { lat: v.lat, lng: v.lng }) : Infinity;
+      const samePostcode = Boolean(find.postcode && v.postcode === find.postcode);
+      const overlap = Math.max(
+        nameOverlap(v.name, find.name),
+        nameOverlap(e.BusinessName, find.name),
+        pub ? nameOverlap(pub, find.name) : 0,
+      );
+      const ok = strict
+        ? sim >= 0.6 && overlap >= 0.6 && (samePostcode || dist <= 150)
+        : (samePostcode && sim >= 0.34) || (dist <= 200 && sim >= 0.5) || (dist <= 40 && sim >= 0.34);
+      return { v, ok, score: sim * 2 + (samePostcode ? 1 : 0) - dist / 1000 };
+    })
+    .filter((x) => x.ok)
+    .sort((a, b) => b.score - a.score)[0];
+  return best?.v ?? null;
 }
 
 /**
