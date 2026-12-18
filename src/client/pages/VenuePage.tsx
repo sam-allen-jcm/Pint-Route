@@ -11,6 +11,7 @@ import { VenueGallery } from "../components/VenueGallery";
 import { VenueReportButton } from "../components/ReportSheet";
 import { areaSlug, hygieneBadge, hygieneLabel, kindsLabel, operatorLine } from "../venues";
 import { formatVenueAddress } from "../../shared/venueAddress";
+import { countyOf } from "../../shared/counties";
 import { NotFound } from "./NotFound";
 
 // The map code (MapLibre) is large: only download it when a pub page shows a map.
@@ -76,6 +77,7 @@ export function VenuePage() {
     travelmode: "walking",
   })}`;
   const location = venue.location;
+  const county = countyOf(venue.localAuthority);
   const loaded = hours !== null && typeof hours === "object" ? hours : null;
   // A plain Google Maps link costs nothing (no API call).
   const googleMapsUrl = venue.placeId
@@ -114,11 +116,18 @@ export function VenuePage() {
       <header className="venue-head">
         <p className="breadcrumbs small">
           <Link to="/pubs">Pubs</Link>
-          {venue.region && (
+          {county ? (
             <>
               {" › "}
-              <Link to={`/pubs/region/${areaSlug(venue.region)}`}>{venue.region}</Link>
+              <Link to={`/pubs?county=${county.slug}`}>{county.name}</Link>
             </>
+          ) : (
+            venue.region && (
+              <>
+                {" › "}
+                <Link to={`/pubs/region/${areaSlug(venue.region)}`}>{venue.region}</Link>
+              </>
+            )
           )}
           {venue.town && (
             <>
@@ -219,7 +228,9 @@ export function VenuePage() {
                 day of inspection.
               </>
             )}
-            {venue.hygiene.checked && <> Last checked with the Food Standards Agency {formatDate(venue.hygiene.checked.slice(0, 10))}.</>}
+            {venue.hygiene.checked && (
+              <> Last checked with the Food Standards Agency {formatDate(venue.hygiene.checked.slice(0, 10))}.</>
+            )}
           </p>
           <a className="small-link" href={venue.hygiene.url} target="_blank" rel="noreferrer">
             See the current rating on the Food Standards Agency site ↗

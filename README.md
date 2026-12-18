@@ -424,10 +424,15 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   village and postcode, approve it or hide it. Edits set `admin_locked`, so re-imports keep them.
   Admins also get a "Not listed" filter.
 - **Public pages:** the home page offers Find a pub, Plan a crawl (`/crawls/new`) and Community.
-  `/pubs` asks for your town ("Use my location", type a town, or pick a region); a town's list
+  `/pubs` asks for your county, then your town ("Use my location" or typing also work); a town's list
   (`/pubs/<town>`) shows type, village, distance (worked out on the phone) and a rating slot.
-- **Browse:** `/pubs` lists **regions** (with a box to jump to any town), `/pubs/region/<region>`
-  lists its towns grouped by council, and `/pubs/<town>` lists the town's venues (with villages).
+- **Browse:** `/pubs` lists **counties** that have pubs (with a box that finds a county or town),
+  `/pubs?county=<county>` lists that county's towns, and `/pubs/<town>` lists the town's venues (with
+  villages). Counties come from `src/shared/counties.ts`, which puts every FSA council area in one county
+  (England: ceremonial counties; Scotland and Wales: the council area; Northern Ireland: the six counties
+  plus Belfast). A new FSA council area shows under "Other areas" until it's added there. Pub pages'
+  breadcrumbs go Pubs › county › town. Admin → Imports picks a county first too (`?county=`).
+  The older `/pubs/region/<region>` pages still work for old links.
 - **Search** (`/pubs`): name/town words (D1 FTS5, prefix matching), a postcode or postcode
   district (`RG1`, `RG1 7XD`), or "Pubs near me" (bounding box, then exact distance). No Google
   calls. **Area pages:** `/pubs/reading`, `/pubs/rg1`. With no search, `/pubs` shows **Browse by

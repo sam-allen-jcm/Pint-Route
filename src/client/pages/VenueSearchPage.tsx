@@ -8,6 +8,7 @@ import { TopNav } from "../components/TopNav";
 import { BrowsePlaces } from "../components/TownList";
 import { VenueCard } from "../components/VenueCard";
 import { ADMIN_KIND_FILTERS, KIND_FILTERS } from "../venues";
+import { countyOf } from "../../shared/counties";
 
 /** /pubs: choose your town (or search by name). /pubs/:area: every pub in that town. */
 export function VenueSearchPage() {
@@ -99,7 +100,7 @@ function FindPub() {
       <TopNav brand />
       <header className="community-header">
         <h1>Find a pub</h1>
-        <p className="muted small">Choose your town to see every pub, bar and taproom in it.</p>
+        <p className="muted small">Choose your county, then your town, to see every pub, bar and taproom in it.</p>
       </header>
 
       <BrowsePlaces />
@@ -250,6 +251,9 @@ function TownPubs({ area }: { area: string }) {
     return list;
   }, [result, here, sort, centre, fromCentre]);
 
+  const county = countyOf(result?.council);
+  const otherTowns = county ? `/pubs?county=${county.slug}` : "/pubs";
+
   const setKind = (value: string) => {
     const next = new URLSearchParams(params);
     if (value) next.set("kind", value);
@@ -262,12 +266,17 @@ function TownPubs({ area }: { area: string }) {
       <TopNav brand />
       <header className="community-header">
         <p className="breadcrumbs small">
-          <Link to="/pubs">Pubs</Link> ›
+          <Link to="/pubs">Pubs</Link> ›{" "}
+          {county && (
+            <>
+              <Link to={otherTowns}>{county.name}</Link> ›
+            </>
+          )}
         </p>
         <h1>{result?.areaName ? `Pubs in ${result.areaName}` : result ? "Pubs" : "Loading…"}</h1>
         {result?.total !== undefined && (
           <p className="muted small">
-            {result.total} {result.total === 1 ? "place" : "places"} · <Link to="/pubs">Choose another town</Link>
+            {result.total} {result.total === 1 ? "place" : "places"} · <Link to={otherTowns}>Choose another town</Link>
           </p>
         )}
       </header>

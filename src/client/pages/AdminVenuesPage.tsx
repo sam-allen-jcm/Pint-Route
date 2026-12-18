@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { COUNTRIES, countyBySlug, countyOf, type County } from "../../shared/counties";
 import type { DiscoveryBox, FsaAuthority, GoogleCandidate, MergeCandidate } from "../../shared/types";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -31,6 +32,15 @@ export function AdminVenuesPage() {
   const [findsFor, setFindsFor] = useState<FsaAuthority | null>(null);
   const stopRef = useRef(false);
   const [mergeVersion, setMergeVersion] = useState(0);
+  const [params, setParams] = useSearchParams();
+  const countySlug = params.get("county");
+  const county = countySlug === "other" ? null : countyBySlug(countySlug);
+  const chooseCounty = (slug: string) => {
+    const next = new URLSearchParams(params);
+    if (slug) next.set("county", slug);
+    else next.delete("county");
+    setParams(next);
+  };
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -40,10 +50,41 @@ export function AdminVenuesPage() {
       .catch((err: Error) => setError(err.message));
   }, [isAdmin]);
 
-  const shown = useMemo(
-    () => (authorities ?? []).filter((a) => a.name.toLowerCase().includes(filter.trim().toLowerCase())),
-    [authorities, filter],
-  );
+  /** Typing searches every area; otherwise the chosen county's areas. */
+  const shown = useMemo(() => {
+    const f = filter.trim().toLowerCase();
+    const all = authorities ?? [];
+    if (f) return all.filter((a) => a.name.toLowerCase().includes(f));
+    if (!countySlug) return [];
+    return all.filter((a) => (countyOf(a.name)?.slug ?? "other") === countySlug);
+  }, [authorities, filter, countySlug]);
+
+  /** Each county with its council areas and how far we've got with them. */
+  const counties = useMemo(() => {
+    const rows = new Map<string, { county: County | null; areas: FsaAuthority[] }>();
+    for (const a of authorities ?? []) {
+      const c = countyOf(a.name);
+      const key = c?.slug ?? "other";
+      const row = rows.get(key) ?? { county: c, areas: [] };
+      row.areas.push(a);
+      rows.set(key, row);
+    }
+    return [...rows.entries()]
+      .sort((a, b) => (a[1].county?.name ?? "~").localeCompare(b[1].county?.name ?? "~"))
+      .map(([slug, r]) => ({
+        slug,
+        name: r.county?.name ?? "Other areas",
+        country: r.county?.country ?? "Other",
+        areas: r.areas.length,
+        imported: r.areas.filter((a) => a.importedAt).length,
+        checked: r.areas.filter((a) => a.discoveredAt).length,
+      }));
+  }, [authorities]);
+  const countyStatus = (c: { areas: number; imported: number; checked: number }) =>
+    c.imported === 0
+      ? `${c.areas} ${c.areas === 1 ? "area" : "areas"}, none imported`
+      : `${c.imported} of ${c.areas} imported · ${c.checked} Google-checked`;
+  const countyName = county?.name ?? (countySlug === "other" ? "Other areas" : null);
   const imported = (authorities ?? []).filter((a) => a.importedAt);
   const checked = imported.filter((a) => a.discoveredAt);
   const totalVenues = imported.reduce((n, a) => n + a.venueCount, 0);
@@ -163,11 +204,18 @@ export function AdminVenuesPage() {
     }
   }
 
-  async function runAll(onlyNew: boolean) {
-    const queue = (authorities ?? []).filter((a) => !onlyNew || !a.importedAt || !a.discoveredAt);
+  /** Imports and checks every area not done yet: in one county (by slug) or everywhere. */
+  async function runAll(onlyNew: boolean, inCounty: string | null = null) {
+    const queue = (authorities ?? []).filter(
+      (a) =>
+        (!onlyNew || !a.importedAt || !a.discoveredAt) &&
+        (!inCounty || (countyOf(a.name)?.slug ?? "other") === inCounty),
+    );
     if (!queue.length) return;
     if (
-      !window.confirm(`Import and Google-check ${queue.length} council areas? This takes a while; keep this page open.`)
+      !window.confirm(
+        `Import and Google-check ${queue.length} council ${queue.length === 1 ? "area" : "areas"}? This takes a while; keep this page open.`,
+      )
     ) {
       return;
     }
@@ -189,8 +237,8 @@ export function AdminVenuesPage() {
           For each council area: <strong>Import</strong> loads its licensed premises from the Food Standards Agency,{" "}
           <strong>Overture</strong> adds the pubs and bars the FSA doesn't list (from Overture Maps' free open data:
           pubs that don't serve food, bars filed under the kitchen's name), then <strong>Google check</strong> searches
-          Google for every pub, bar, taproom and nightclub there and marks which are confirmed. Nothing goes public until
-          you publish it. Each Google check costs roughly £1 in Google searches.{" "}
+          Google for every pub, bar, taproom and nightclub there and marks which are confirmed. Nothing goes public
+          until you publish it. Each Google check costs roughly £1 in Google searches.{" "}
           <Link to="/pubs">See the directory ›</Link>
         </p>
         <p className="small">
@@ -240,19 +288,96 @@ export function AdminVenuesPage() {
         />
       )}
 
-      <label className="field admin-filter">
-        <span>Find a council area</span>
-        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="e.g. West Berkshire" />
-      </label>
+      <div className="county-picker">
+        <label className="field">
+          <span>County</span>
+          <select
+            className="select"
+            value={countySlug ?? ""}
+            onChange={(e) => {
+              setFilter("");
+              chooseCounty(e.target.value);
+            }}
+          >
+            <option value="">Choose a county…</option>
+            {[...COUNTRIES, "Other"].map((country) => {
+              const list = counties.filter((c) => c.country === country);
+              return list.length ? (
+                <optgroup key={country} label={country}>
+                  {list.map((c) => (
+                    <option key={c.slug} value={c.slug}>
+                      {c.name} ({c.imported}/{c.areas})
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null;
+            })}
+          </select>
+        </label>
+        <label className="field">
+          <span>Or find a council area</span>
+          <input
+            type="search"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+            placeholder="e.g. West Berkshire"
+          />
+        </label>
+      </div>
+
+      {countyName && !filter.trim() && (
+        <div className="public-actions">
+          <h2 className="section-title">Council areas in {countyName}</h2>
+          {shown.some((a) => !a.importedAt || !a.discoveredAt) && (
+            <button
+              className="btn btn-ghost btn-small"
+              onClick={() => runAll(true, countySlug)}
+              disabled={runningAll || busy !== null}
+            >
+              Import and check the rest of {countyName}
+            </button>
+          )}
+        </div>
+      )}
 
       {!authorities ? (
         !error && <p className="muted">Loading council areas from the Food Standards Agency…</p>
+      ) : !countySlug && !filter.trim() ? (
+        <>
+          <p className="small muted">Choose a county to see its council areas (e.g. Berkshire for Reading).</p>
+          {[...COUNTRIES, "Other"].map((country) => {
+            const list = counties.filter((c) => c.country === country);
+            return list.length ? (
+              <section key={country}>
+                <h3 className="town-council">{country}</h3>
+                <ul className="authority-list">
+                  {list.map((c) => (
+                    <li key={c.slug}>
+                      <button type="button" className="account-row county-row" onClick={() => chooseCounty(c.slug)}>
+                        <span className="account-row-label">
+                          {c.name}
+                          <small>{countyStatus(c)}</small>
+                        </span>
+                        <span className="chev" aria-hidden>
+                          ›
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null;
+          })}
+        </>
+      ) : !shown.length ? (
+        <p className="muted small">No council areas match "{filter}".</p>
       ) : (
         <ul className="authority-list">
           {shown.map((a) => (
             <li key={a.id} className="account-row">
               <span className="account-row-label">
                 {a.name}
+                {filter.trim() && <span className="muted"> · {countyOf(a.name)?.name ?? "Other"}</span>}
                 <small>
                   {a.importedAt ? `${a.venueCount} FSA records · imported ${date(a.importedAt)}` : "Not imported yet"}
                   {a.importedAt && (a.overtureAt ? ` · Overture ${date(a.overtureAt)}` : " · no Overture yet")}
