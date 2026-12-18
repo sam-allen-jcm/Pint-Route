@@ -631,6 +631,7 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
       `SELECT COUNT(*) AS n,
               MAX(CASE WHEN town_slug = ? THEN town END) AS town,
               MAX(CASE WHEN local_authority = ? COLLATE NOCASE THEN local_authority END) AS authority,
+              MIN(local_authority) AS council,
               MIN(lat) AS south, MAX(lat) AS north, MIN(lng) AS west, MAX(lng) AS east
        FROM venues WHERE ${where.sql} AND status = 'active' AND ${kind.sql}`,
     ).bind(slugify(decoded), raw, ...binds, ...kind.binds),
@@ -671,6 +672,7 @@ export async function areaVenues(env: Env, area: string, params: URLSearchParams
     nextPage: rows.length > size ? page + 1 : null,
     areaName,
     total,
+    council: (count.results[0] as { council?: string | null } | undefined)?.council ?? null,
     bounds:
       box && box.south !== null && box.north !== null && box.west !== null && box.east !== null
         ? { low: { lat: box.south, lng: box.west }, high: { lat: box.north, lng: box.east } }

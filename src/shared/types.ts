@@ -330,6 +330,8 @@ export interface VenueSearchResult {
   areaName?: string | null;
   /** For area pages: how many venues the area has in total. */
   total?: number;
+  /** For area pages: a council area its venues are in (FSA name), for the county breadcrumb. */
+  council?: string | null;
   /** For area pages: the box around the area's venues, to fit a map to. */
   bounds?: Bounds | null;
 }

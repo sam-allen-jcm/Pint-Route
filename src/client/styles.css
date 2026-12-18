@@ -2246,10 +2246,12 @@ input[type="time"]::-webkit-date-and-time-value {
   overflow-y: auto;
   margin: 8px 0;
 }
-.sheet-list .crawl-link {
+.sheet-list .crawl-link,
+.place-button {
   width: 100%;
   text-align: left;
   font: inherit;
+  font-weight: 600;
   cursor: pointer;
 }
 .import-log {
@@ -2398,6 +2400,22 @@ input[type="time"]::-webkit-date-and-time-value {
   padding: 0;
   display: grid;
   gap: 8px;
+}
+.county-back {
+  padding: 0;
+  font-weight: 600;
+  color: var(--sign-green-2);
+}
+.county-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 8px 12px;
+  margin: 14px 0 6px;
+}
+.county-picker .field {
+  flex: 1 1 220px;
+  margin: 0;
 }
 .town-council {
   font-size: 0.95rem;
@@ -3358,4 +3376,19 @@ a.admin-tile:hover {
 }
 .reject-select {
   width: auto;
+}
+.county-row {
+  width: 100%;
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.authority-list li + li .county-row {
+  border-top: 1px solid var(--line);
+}
+.county-row:hover .account-row-label {
+  color: var(--sign-green-2);
 }
