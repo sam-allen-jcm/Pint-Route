@@ -57,6 +57,44 @@ export function areaSlug(area: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * The FSA's official rating image for a hygiene rating (files in `public/hygiene`, from the FSA's
+ * open data image pack, unaltered). Scotland runs a different scheme (FHIS: Pass / Improvement
+ * Required); Wales gets the bilingual badge. Null when there's no image for the value.
+ */
+export function hygieneBadge(rating: string, region: string | null | undefined): string | null {
+  const scotland = region === "Scotland";
+  const fhis: Record<string, string> = {
+    Pass: "pass",
+    "Pass and Eat Safe": "pass_and_eat_safe",
+    "Improvement Required": "improvement_required",
+    "Awaiting Inspection": "awaiting_inspection",
+    AwaitingInspection: "awaiting_inspection",
+    "Awaiting Publication": "awaiting_publication",
+    AwaitingPublication: "awaiting_publication",
+    Exempt: "exempt",
+  };
+  if (scotland || ["Pass", "Pass and Eat Safe", "Improvement Required"].includes(rating)) {
+    return fhis[rating] ? `/hygiene/fhis_${fhis[rating]}.jpg` : null;
+  }
+  const fhrs: Record<string, string> = {
+    "0": "0",
+    "1": "1",
+    "2": "2",
+    "3": "3",
+    "4": "4",
+    "5": "5",
+    Exempt: "exempt",
+    AwaitingInspection: "awaitinginspection",
+    "Awaiting Inspection": "awaitinginspection",
+    AwaitingPublication: "awaitingpublication",
+    "Awaiting Publication": "awaitingpublication",
+  };
+  const key = fhrs[rating];
+  if (!key) return null;
+  return `/hygiene/fhrs_${key}_${region === "Wales" ? "cy" : "en"}-gb.svg`;
+}
+
 /** Food hygiene rating values from the Food Standards Agency, in plain English. */
 export function hygieneLabel(rating: string): string {
   const labels: Record<string, string> = {

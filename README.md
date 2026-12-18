@@ -437,7 +437,7 @@ Code: `src/worker/admin.ts`, `src/client/pages/admin/`, `src/client/components/A
   on screen, loaded from `/api/venues/in` as the map moves (max 500 per view; zoomed out too
   far, it asks you to zoom in). Colour by kind, tap for a card with "View pub" and directions,
   "Show my location", and the same type filters. Only the Maps JS load costs Google money.
-- **Pub pages** (`/v/<slug>`): our data plus the FSA hygiene rating, and on first view the venue
+- **Pub pages** (`/v/<slug>`): our data plus the FSA hygiene rating (shown with the FSA's official badge images from `public/hygiene`, unaltered, from their open-data image pack), and on first view the venue
   is matched to Google (text search for name + postcode near its location, accepting only a
   similarly named place within 250 m). Only the Place ID is stored; hours and status are
   fetched live. "Add to a crawl" needs that match.

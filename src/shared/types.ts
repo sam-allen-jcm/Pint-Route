@@ -349,7 +349,14 @@ export interface VenueDetails extends Omit<VenueSummary, "distanceMeters"> {
   /** Where its name and address come from, for the credit line: the FSA, Overture Maps, or typed by our team. */
   dataSource: "fsa" | "overture" | "admin";
   /** Food hygiene rating from the Food Standards Agency (Open Government Licence). */
-  hygiene: { rating: string; date: string | null; url: string } | null;
+  hygiene: {
+    rating: string;
+    /** Inspection date. */
+    date: string | null;
+    /** When we last refreshed this venue from the FSA's data (it can be up to about a month old). */
+    checked: string | null;
+    url: string;
+  } | null;
   /** Our own photos, cover first. */
   photos: VenuePhoto[];
   /** Names it has had before, newest first. */

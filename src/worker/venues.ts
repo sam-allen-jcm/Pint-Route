@@ -60,6 +60,7 @@ interface VenueRow {
   fsa_id: number | null;
   hygiene_rating: string | null;
   hygiene_rating_date: string | null;
+  seen_at?: string | null;
   google_place_id: string | null;
   google_checked_at: string | null;
   status: string;
@@ -1272,6 +1273,7 @@ export async function getVenue(env: Env, slug: string, asAdmin = false): Promise
         ? {
             rating: v.hygiene_rating,
             date: v.hygiene_rating_date,
+            checked: v.seen_at ?? null,
             url: `https://ratings.food.gov.uk/business/${v.fsa_id}`,
           }
         : null,

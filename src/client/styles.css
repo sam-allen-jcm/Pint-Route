@@ -2171,6 +2171,19 @@ input[type="time"]::-webkit-date-and-time-value {
 .venue-card .section-title {
   margin: 0;
 }
+.hygiene-badge {
+  display: inline-block;
+  margin: 10px 0 4px;
+}
+.hygiene-badge img {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+}
+.hygiene-dates {
+  margin: 4px 0 6px;
+}
 .hours-toggle {
   width: 100%;
   background: none;
