@@ -127,6 +127,42 @@ export function AdminVenuesPage() {
     }
   }
 
+  /** Adds the pubs and bars Overture Maps knows that we don't (hidden until published). */
+  async function overtureOne(a: FsaAuthority): Promise<boolean> {
+    setBusy(a.id);
+    setProgress(`${a.name}: matching Overture Maps places…`);
+    try {
+      const scan = await api.overtureScan(a.id);
+      let fromFsa = 0;
+      let fromOverture = 0;
+      let left = scan.finds;
+      for (let i = 0; i < 200 && !stopRef.current; i++) {
+        setProgress(`${a.name}: adding Overture finds (${left} to go)…`);
+        const r = await api.overtureAdd(a.id, scan.release);
+        fromFsa += r.fromFsa;
+        fromOverture += r.fromOverture;
+        left = r.remaining;
+        if (r.remaining === 0 || r.checked === 0) break;
+      }
+      const added = fromFsa + fromOverture;
+      note(
+        `${a.name}: Overture Maps has ${scan.inArea} pubs and bars here; ${scan.inArea - scan.finds} were already ours` +
+          (added
+            ? `. Added ${added} new (${fromFsa} found in the FSA under another category, ${fromOverture} from Overture), hidden until you publish them (Pubs → "New, not checked yet")`
+            : ". Nothing new to add") +
+          (left ? `. Stopped with ${left} still to add: press Overture again.` : ""),
+      );
+      if (!left) patch(a.id, { overtureAt: new Date().toISOString() });
+      return left === 0;
+    } catch (err) {
+      note(`${a.name}: Overture failed: ${(err as Error).message}`);
+      return false;
+    } finally {
+      setBusy(null);
+      setProgress(null);
+    }
+  }
+
   async function runAll(onlyNew: boolean) {
     const queue = (authorities ?? []).filter((a) => !onlyNew || !a.importedAt || !a.discoveredAt);
     if (!queue.length) return;
@@ -139,7 +175,8 @@ export function AdminVenuesPage() {
     setRunningAll(true);
     for (const a of queue) {
       if (stopRef.current) break;
-      const ok = (await importOne(a)) && (await checkOne(a));
+      // Overture before Google, so Google's check also confirms (and links) the pubs Overture added.
+      const ok = (await importOne(a)) && (await overtureOne(a)) && (await checkOne(a));
       if (!ok && !stopRef.current && !window.confirm(`${a.name} didn't finish. Carry on with the rest?`)) break;
     }
     setRunningAll(false);
@@ -149,9 +186,11 @@ export function AdminVenuesPage() {
     <AdminLayout title="Imports">
       <header className="admin-intro">
         <p className="muted small">
-          For each council area: <strong>Import</strong> loads its licensed premises from the Food Standards Agency,
-          then <strong>Google check</strong> searches Google for every pub, bar, taproom and nightclub there. Only
-          places Google confirms are listed; the rest are hidden. Each Google check costs roughly £1 in Google searches.{" "}
+          For each council area: <strong>Import</strong> loads its licensed premises from the Food Standards Agency,{" "}
+          <strong>Overture</strong> adds the pubs and bars the FSA doesn't list (from Overture Maps' free open data:
+          pubs that don't serve food, bars filed under the kitchen's name), then <strong>Google check</strong> searches
+          Google for every pub, bar, taproom and nightclub there and marks which are confirmed. Nothing goes public until
+          you publish it. Each Google check costs roughly £1 in Google searches.{" "}
           <Link to="/pubs">See the directory ›</Link>
         </p>
         <p className="small">
@@ -216,6 +255,7 @@ export function AdminVenuesPage() {
                 {a.name}
                 <small>
                   {a.importedAt ? `${a.venueCount} FSA records · imported ${date(a.importedAt)}` : "Not imported yet"}
+                  {a.importedAt && (a.overtureAt ? ` · Overture ${date(a.overtureAt)}` : " · no Overture yet")}
                   {a.importedAt &&
                     (a.discoveredAt ? ` · Google-checked ${date(a.discoveredAt)}` : " · not Google-checked")}
                 </small>
@@ -228,6 +268,11 @@ export function AdminVenuesPage() {
                       ? "Refresh"
                       : "Import"}
                 </button>
+                {a.importedAt && (
+                  <button className="text-btn" onClick={() => overtureOne(a)} disabled={busy !== null || runningAll}>
+                    {a.overtureAt ? "Overture again" : "Overture"}
+                  </button>
+                )}
                 {a.importedAt && (
                   <button className="text-btn" onClick={() => checkOne(a)} disabled={busy !== null || runningAll}>
                     {a.discoveredAt ? "Re-check" : "Google check"}

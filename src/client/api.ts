@@ -378,6 +378,20 @@ export const api = {
       remaining: number;
     }>("/api/admin/venues/candidates/match", { method: "POST", body: JSON.stringify({ authorityId }) });
   },
+  /** Matches an area's Overture Maps places to our venues; the rest wait as finds. */
+  overtureScan(authorityId: number) {
+    return request<{ release: string; inArea: number; known: number; linked: number; finds: number }>(
+      "/api/admin/venues/overture/scan",
+      { method: "POST", body: JSON.stringify({ authorityId }) },
+    );
+  },
+  /** Adds the next few Overture finds (hidden until published); call until remaining is 0. */
+  overtureAdd(authorityId: number, release: string) {
+    return request<{ checked: number; fromFsa: number; fromOverture: number; linked: number; remaining: number }>(
+      "/api/admin/venues/overture/add",
+      { method: "POST", body: JSON.stringify({ authorityId, release }) },
+    );
+  },
   googleCandidates(authorityId: number) {
     return request<{ candidates: GoogleCandidate[] }>(`/api/admin/venues/candidates?authorityId=${authorityId}`).then(
       (r) => r.candidates,

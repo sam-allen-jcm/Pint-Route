@@ -277,15 +277,34 @@ export function VenuePage() {
       </p>
 
       <p className="attribution venue-sources">
-        Venue details and food hygiene rating from the Food Standards Agency, under the{" "}
-        <a
-          href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Open Government Licence v3.0
-        </a>
-        .{loaded && " Opening hours from Google Maps."} Details can change, so check with the venue.
+        {venue.dataSource === "overture" ? (
+          <>
+            Venue details from{" "}
+            <a href="https://overturemaps.org" target="_blank" rel="noreferrer">
+              Overture Maps Foundation
+            </a>{" "}
+            open data (
+            <a href="https://cdla.dev/permissive-2-0/" target="_blank" rel="noreferrer">
+              CDLA Permissive 2.0
+            </a>
+            ), checked by our team.
+          </>
+        ) : venue.dataSource === "admin" ? (
+          <>Venue details added by our team.</>
+        ) : (
+          <>
+            Venue details{venue.hygiene ? " and food hygiene rating" : ""} from the Food Standards Agency, under the{" "}
+            <a
+              href="https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Open Government Licence v3.0
+            </a>
+            .
+          </>
+        )}
+        {loaded && " Opening hours from Google Maps."} Details can change, so check with the venue.
       </p>
       <p className="center-text">
         <VenueReportButton slug={venue.slug} className="small-link" />

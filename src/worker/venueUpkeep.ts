@@ -9,6 +9,7 @@ import { WALK_LEG_MAX_DAYS } from "./walking";
 import { addEdited, editedColumn, parseEdited, type EditableField } from "./venueFields";
 import { HttpError } from "./http";
 import { refreshMatchedVenues } from "./venueMatch";
+import { overtureArea } from "./overture";
 import { forgetPlaceLists, importAuthority, metres, slugify } from "./venues";
 
 /** How far apart a closed venue and a new record can be to look like the same place. */
@@ -363,11 +364,22 @@ export async function scheduledUpkeep(env: Env): Promise<void> {
   if (!due) return;
   try {
     const r = await refreshArea(env, due.authority_id);
+    // Areas that have had an Overture pass get one again (new places wait hidden for an admin).
+    const done = await env.DB.prepare("SELECT overture_at FROM fsa_imports WHERE authority_id = ?")
+      .bind(due.authority_id)
+      .first<{ overture_at: string | null }>();
+    const overture = done?.overture_at
+      ? await overtureArea(env, due.authority_id).catch((err) => {
+          console.error("automatic Overture pass failed", due.authority_id, err);
+          return null;
+        })
+      : null;
     await auditRow(env, null, "area.auto_import", "area", due.authority_id, {
       name: r.name,
       added: r.added,
       closed: r.closed,
       possibleMerges: r.possibleMerges,
+      ...(overture ? { addedFromOverture: overture.added } : {}),
     });
   } catch (err) {
     console.error("automatic re-import failed", due.authority_id, err);

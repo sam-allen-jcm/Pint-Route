@@ -225,6 +225,7 @@ export async function adminVenues(
   else if (status === "edited") where.push("admin_locked = 1");
   else if (status === "new") where.push("status = 'active' AND verified IS NULL");
   else if (status === "matched") where.push("source = 'fsa_match'");
+  else if (status === "overture") where.push("source = 'overture'");
   else if (status === "unchecked") where.push("status != 'closed' AND checked_at IS NULL");
   else if (status === "checked") where.push("checked_at IS NOT NULL");
   else if (status === "changed") where.push("checked_at IS NOT NULL AND fsa_changed_at > checked_at");

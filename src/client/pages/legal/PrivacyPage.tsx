@@ -262,8 +262,10 @@ export function PrivacyPage() {
       <h3>Pub listings</h3>
       <p>
         Our pub directory is made from the Food Standards Agency's public food hygiene rating data (business name,
-        address, location and hygiene rating), which is published under the Open Government Licence, checked against
-        Google Maps to confirm which venues are pubs, bars, taprooms or nightclubs. These are business listings, not
+        address, location and hygiene rating), which is published under the Open Government Licence. Venues it doesn't
+        list (for example pubs that don't serve food) come from Overture Maps Foundation's open places data (business
+        name, address, location and type). Both are checked against Google Maps to confirm which venues are pubs, bars,
+        taprooms or nightclubs, and by our team before they're published. These are business listings, not
         data about our users. If you run a venue and its listing includes your own personal details (for example, if
         your business is listed under your name), you can ask us to correct or remove them at{" "}
         <LegalEmail email={email} />.

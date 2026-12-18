@@ -17,7 +17,7 @@ import { VenuePhotosAdmin } from "../../components/VenuePhotosAdmin";
 import { hygieneLabel, KIND_LABELS, kindsLabel, OPERATOR_KIND_LABELS } from "../../venues";
 import { DataSources, RejectButton } from "./AdminPubsPage";
 
-type Source = "FSA" | "Google" | "You";
+type Source = "FSA" | "Google" | "You" | "Overture";
 type TextKey = "name" | "address" | "locality" | "town" | "postcode";
 const EXTRA_KINDS: VenueKind[] = ["pub", "bar", "taproom", "nightclub"];
 
@@ -120,7 +120,8 @@ export function AdminPubPage() {
   }
 
   const a = venue?.admin;
-  const textSource = (f: TextKey): Source => (a?.edited.includes(f) || a?.source === "admin" ? "You" : "FSA");
+  const textSource = (f: TextKey): Source =>
+    a?.edited.includes(f) || a?.source === "admin" ? "You" : a?.source === "overture" ? "Overture" : "FSA";
 
   return (
     <AdminLayout title={venue?.name ?? "Pub"}>
@@ -222,8 +223,10 @@ export function AdminPubPage() {
                 {a.source === "admin"
                   ? "Added by you"
                   : a.source === "fsa_match"
-                    ? "FSA (filed under another category, e.g. restaurant), matched to Google"
-                    : "FSA pub list"}
+                    ? "FSA (filed under another category, e.g. restaurant), found through Google or Overture Maps"
+                    : a.source === "overture"
+                      ? "Overture Maps (not in the FSA's register): check the name and address"
+                      : "FSA pub list"}
               </span>
             </Row>
           </section>
@@ -484,7 +487,13 @@ function TypeField({ venue, save }: { venue: VenueDetails; save: (p: Record<stri
     setExtras(venue.extraKinds);
   }, [venue.kind, venue.extraKinds]);
   const source: Source =
-    a.edited.includes("kind") || a.source === "admin" ? "You" : a.verified === 1 && a.googleLinked ? "Google" : "FSA";
+    a.edited.includes("kind") || a.source === "admin"
+      ? "You"
+      : a.verified === 1 && a.googleLinked
+        ? "Google"
+        : a.source === "overture" || a.source === "fsa_match"
+          ? "Overture"
+          : "FSA";
 
   async function submit() {
     setBusy(true);
@@ -735,7 +744,7 @@ function LocationField({
     (fsaLocation.lat !== venue.location.lat || fsaLocation.lng !== venue.location.lng);
 
   return (
-    <Row label="Map position" source={mine ? "You" : "FSA"}>
+    <Row label="Map position" source={mine ? "You" : venue.admin?.source === "overture" ? "Overture" : "FSA"}>
       {editing ? (
         <div className="stack">
           <span className="hint">
@@ -774,7 +783,7 @@ function LocationField({
         <div className="stack">
           {venue.location ? (
             <span>
-              {mine ? "Set by you" : "From the FSA"} ·{" "}
+              {mine ? "Set by you" : venue.admin?.source === "overture" ? "From Overture Maps" : "From the FSA"} ·{" "}
               <a
                 href={`https://www.google.com/maps/search/?api=1&query=${venue.location.lat},${venue.location.lng}`}
                 target="_blank"

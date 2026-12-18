@@ -2996,6 +2996,10 @@ a.admin-tile:hover {
   border-color: var(--sign-green);
   color: var(--sign-green);
 }
+.src-overture {
+  border-color: #8a6bb5;
+  color: #634390;
+}
 @media (prefers-color-scheme: dark) {
   .src-fsa {
     color: #9dbfe3;
@@ -3006,6 +3010,9 @@ a.admin-tile:hover {
   .src-you {
     border-color: #4f9a76;
     color: #8fd1ae;
+  }
+  .src-overture {
+    color: #c4aee6;
   }
 }
 .field-list {

@@ -44,8 +44,20 @@ export function TermsPage() {
         >
           Open Government Licence v3.0
         </a>
-        , including each venue's food hygiene rating. We use Google Maps to check which venues are pubs, bars, taprooms
-        or nightclubs, and our team may correct listings by hand. How we describe a venue is our best judgement and may
+        , including each venue's food hygiene rating. Venues the Food Standards Agency doesn't list come from{" "}
+        <a href="https://overturemaps.org" target="_blank" rel="noreferrer">
+          Overture Maps Foundation
+        </a>{" "}
+        open places data (which includes data from Meta, Microsoft, Foursquare and others), used under the{" "}
+        <a href="https://cdla.dev/permissive-2-0/" target="_blank" rel="noreferrer">
+          Community Data License Agreement – Permissive 2.0
+        </a>
+        ,{" "}
+        <a href="https://www.apache.org/licenses/LICENSE-2.0" target="_blank" rel="noreferrer">
+          Apache License 2.0
+        </a>{" "}
+        and CC0. We use Google Maps to check which venues are pubs, bars, taprooms or nightclubs, and our team checks and
+        may correct listings by hand. How we describe a venue is our best judgement and may
         be wrong. A listing doesn't mean the venue endorses {service}, or that we endorse it. If a listing is wrong,
         tell us at <LegalEmail email={email} />.
       </p>
